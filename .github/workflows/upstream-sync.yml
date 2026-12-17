@@ -1,0 +1,183 @@
+name: Upstream Sync (bitwarden/android)
+
+on:
+  schedule:
+    # Daily at 08:00 UTC
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  packages: read
+
+env:
+  UPSTREAM_REPO: https://github.com/bitwarden/android.git
+  SYNC_BRANCH: sync/upstream-main
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  sync-upstream:
+    name: Sync with bitwarden/android main
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out fork repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream and check for new commits
+        id: check
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_REPO"
+          git fetch upstream main
+
+          AHEAD_COUNT=$(git rev-list --count HEAD..upstream/main)
+          echo "Upstream is $AHEAD_COUNT commit(s) ahead of fork main."
+          echo "ahead_count=$AHEAD_COUNT" >> "$GITHUB_OUTPUT"
+
+          if [ "$AHEAD_COUNT" -eq 0 ]; then
+            echo "Fork main is already up to date with bitwarden/android main." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          UPSTREAM_SHA=$(git rev-parse --short upstream/main)
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Incoming commits from \`bitwarden/android@main\` ($AHEAD_COUNT)"
+            git log --oneline --max-count=30 HEAD..upstream/main | sed 's/^/- /'
+          } > "${{ runner.temp }}/commit_summary.md"
+          cat "${{ runner.temp }}/commit_summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attempt clean merge of upstream/main
+        if: ${{ steps.check.outputs.ahead_count != '0' }}
+        id: merge
+        run: |
+          set -euo pipefail
+          git checkout -B "$SYNC_BRANCH" origin/main
+
+          if git merge upstream/main --no-edit -m "Merge bitwarden/android main (${{ steps.check.outputs.upstream_sha }})"; then
+            echo "merge_clean=true" >> "$GITHUB_OUTPUT"
+            echo "Clean merge succeeded."
+          else
+            echo "merge_clean=false" >> "$GITHUB_OUTPUT"
+            CONFLICTS=$(git diff --name-only --diff-filter=U)
+            echo "Conflicting files:"
+            echo "$CONFLICTS"
+            {
+              echo "### Merge conflicts detected"
+              echo "$CONFLICTS" | sed 's/^/- `/' | sed 's/$/`/'
+            } > "${{ runner.temp }}/conflicts.md"
+            git merge --abort || true
+          fi
+
+      - name: Configure JDK 21 (on clean merge)
+        if: ${{ steps.merge.outputs.merge_clean == 'true' }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle (on clean merge)
+        if: ${{ steps.merge.outputs.merge_clean == 'true' }}
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Detekt and autofill/flag unit tests
+        if: ${{ steps.merge.outputs.merge_clean == 'true' }}
+        id: verify
+        continue-on-error: true
+        run: |
+          ./gradlew \
+            detekt \
+            :core:testDebugUnitTest --tests "com.bitwarden.core.data.manager.model.FlagKeyTest" \
+            :app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"
+
+      - name: Push sync branch and open/update PR (when clean and tests pass)
+        if: ${{ steps.merge.outputs.merge_clean == 'true' && steps.verify.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          git push origin "$SYNC_BRANCH" --force-with-lease
+
+          PR_BODY=$(cat <<EOF
+          Automated upstream sync with \`bitwarden/android@main\` (\`${{ steps.check.outputs.upstream_sha }}\`).
+
+          $(cat "${{ runner.temp }}/commit_summary.md")
+
+          ### Verification
+          - \`./gradlew detekt\` — passed
+          - \`FlagKeyTest\` — passed
+          - \`:app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"\` — passed
+
+          Merge this PR when ready, then trigger \`fork-release.yml\` (or push a \`v*\` tag) to publish a signed APK.
+          EOF
+          )
+
+          EXISTING_PR=$(gh pr list --head "$SYNC_BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" \
+              --title "Sync upstream bitwarden/android (${{ steps.check.outputs.upstream_sha }})" \
+              --body "$PR_BODY"
+            echo "Updated existing PR #$EXISTING_PR"
+          else
+            gh pr create \
+              --base main \
+              --head "$SYNC_BRANCH" \
+              --title "Sync upstream bitwarden/android (${{ steps.check.outputs.upstream_sha }})" \
+              --body "$PR_BODY"
+          fi
+
+      - name: Open conflict/failure issue and assign @copilot
+        if: ${{ steps.check.outputs.ahead_count != '0' && (steps.merge.outputs.merge_clean == 'false' || steps.verify.outcome == 'failure') }}
+        run: |
+          set -euo pipefail
+          REASON="merge conflicts"
+          DETAILS=""
+          if [ "${{ steps.merge.outputs.merge_clean }}" = "false" ] && [ -f "${{ runner.temp }}/conflicts.md" ]; then
+            DETAILS=$(cat "${{ runner.temp }}/conflicts.md")
+          else
+            REASON="test or detekt failures after clean merge"
+            DETAILS="The merge succeeded cleanly, but \`detekt\` or the autofill/flag unit tests failed. See run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+
+          ISSUE_TITLE="Upstream sync with bitwarden/android (${{ steps.check.outputs.upstream_sha }}) needs resolution"
+          ISSUE_BODY=$(cat <<EOF
+          Automated sync with \`bitwarden/android@main\` (\`${{ steps.check.outputs.upstream_sha }}\`) encountered **${REASON}**.
+
+          $(cat "${{ runner.temp }}/commit_summary.md")
+
+          ${DETAILS}
+
+          ### Instructions
+          1. Follow \`.github/copilot-instructions.md\` to preserve all fork invariants (\`FlagKey.kt\`, \`com.mturilin.bitwarden\`, \`ForkAutofillHeuristics.kt\`, inline TOTP autofill).
+          2. Merge \`https://github.com/bitwarden/android.git\` \`main\` into \`main\` on a new branch and resolve all conflicts / test failures.
+          3. Verify \`detekt\`, \`FlagKeyTest\`, and \`:app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"\` pass.
+          4. Open a PR targeting \`main\` for review.
+          EOF
+          )
+
+          # Ensure label exists
+          gh label create "upstream-sync" --color "0E8A16" --description "Automated upstream sync with bitwarden/android" 2>/dev/null || true
+
+          EXISTING_ISSUE=$(gh issue list --label "upstream-sync" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue comment "$EXISTING_ISSUE" --body "$ISSUE_BODY"
+            gh issue edit "$EXISTING_ISSUE" --add-assignee "@copilot" 2>/dev/null || true
+          else
+            gh issue create \
+              --title "$ISSUE_TITLE" \
+              --body "$ISSUE_BODY" \
+              --label "upstream-sync" \
+              --assignee "@copilot" \
+            || gh issue create \
+              --title "$ISSUE_TITLE" \
+              --body "$ISSUE_BODY" \
+              --label "upstream-sync"
+          fi
