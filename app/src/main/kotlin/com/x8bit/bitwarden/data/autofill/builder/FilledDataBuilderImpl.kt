@@ -119,16 +119,26 @@ class FilledDataBuilderImpl(
             autofillRequest
                 .uri
                 ?.let { nonNullUri ->
+                    val needsTotp = autofillRequest.partition.views
+                        .any { it is AutofillView.Login.Totp }
                     autofillCipherProvider
                         .getLoginAutofillCiphers(
                             uri = nonNullUri,
                         )
                         .map { autofillCipher ->
+                            val totpCode = if (needsTotp && autofillCipher.isTotpEnabled) {
+                                autofillCipher.cipherId?.let {
+                                    autofillCipherProvider.getTotpCodeOrNull(cipherId = it)
+                                }
+                            } else {
+                                null
+                            }
                             fillLoginPartition(
                                 autofillCipher = autofillCipher,
                                 autofillViews = autofillRequest.partition.views,
                                 inlinePresentationSpec = getCipherInlinePresentationOrNull(),
                                 packageName = autofillRequest.packageName,
+                                totpCode = totpCode,
                             )
                         }
                 }
@@ -184,7 +194,9 @@ class FilledDataBuilderImpl(
         autofillViews: List<AutofillView.Login>,
         inlinePresentationSpec: InlinePresentationSpec?,
         packageName: String?,
+        totpCode: String? = null,
     ): FilledPartition {
+        val isTotpOnly = autofillViews.all { it is AutofillView.Login.Totp }
         val filledItems = autofillViews
             .mapNotNull { autofillView ->
                 if (autofillView.data.website == autofillCipher.website ||
@@ -200,6 +212,7 @@ class FilledDataBuilderImpl(
 
                         is AutofillView.Login.Username -> autofillCipher.username
                         is AutofillView.Login.Password -> autofillCipher.password
+                        is AutofillView.Login.Totp -> totpCode ?: return@mapNotNull null
                     }
                     autofillView.buildFilledItemOrNull(value = value)
                 } else {
@@ -207,8 +220,14 @@ class FilledDataBuilderImpl(
                 }
             }
 
+        val displayCipher = if (isTotpOnly && totpCode != null) {
+            autofillCipher.copy(subtitle = totpCode)
+        } else {
+            autofillCipher
+        }
+
         return FilledPartition(
-            autofillCipher = autofillCipher,
+            autofillCipher = displayCipher,
             filledItems = filledItems,
             inlinePresentationSpec = inlinePresentationSpec,
         )

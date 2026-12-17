@@ -23,6 +23,7 @@ sealed interface AutofillHint {
      */
     enum class Login : AutofillHint {
         PASSWORD,
+        TOTP,
         USERNAME,
     }
 

@@ -695,6 +695,7 @@ private fun AutofillView.updateWebsiteIfNecessary(website: String?): AutofillVie
         is AutofillView.Card.SecurityCode -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Login.Email -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Login.Password -> this.copy(data = this.data.copy(website = site))
+        is AutofillView.Login.Totp -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Login.Username -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Identity.AddressCountry -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Identity.AddressLocality -> this.copy(data = this.data.copy(website = site))

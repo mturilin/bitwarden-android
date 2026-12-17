@@ -113,6 +113,13 @@ sealed class AutofillView {
         ) : Login()
 
         /**
+         * The TOTP / 2FA verification code [AutofillView] for the [Login] data partition.
+         */
+        data class Totp(
+            override val data: Data,
+        ) : Login()
+
+        /**
          * The username [AutofillView] for the [Login] data partition.
          */
         data class Username(

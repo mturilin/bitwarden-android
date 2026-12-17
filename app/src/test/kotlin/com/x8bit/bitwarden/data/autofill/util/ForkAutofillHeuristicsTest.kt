@@ -117,9 +117,42 @@ class ForkAutofillHeuristicsTest {
         assertNull(
             classifyFromPrecedingLabel("Health Card Number", isIdentityAutofillEnabled = true),
         )
-        assertNull(
+        assertEquals(
+            AutofillHint.Login.TOTP,
+            classifyFromPrecedingLabel("Verification code", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Login.TOTP,
             classifyFromPrecedingLabel("2FA Verification Code", isIdentityAutofillEnabled = true),
         )
+        assertNull(
+            classifyFromPrecedingLabel("SMS Verification Code", isIdentityAutofillEnabled = true),
+        )
+    }
+
+    @Test
+    fun `isTotpCodeHint matches authenticator TOTP hints and excludes SMS, email, and card CVV`() {
+        listOf(
+            "Verification code",
+            "one-time-code",
+            "totp",
+            "otp_code",
+            "2fa_code",
+            "Authenticator code",
+            "6-digit code",
+        ).forEach { hint ->
+            assertTrue(hint.isTotpCodeHint(), "Expected TOTP match for: $hint")
+        }
+
+        listOf(
+            "sms_verification_code",
+            "email_verification_code",
+            "card_verification_code",
+            "security_code",
+            "cvv",
+        ).forEach { hint ->
+            assertFalse(hint.isTotpCodeHint(), "Expected no TOTP match for: $hint")
+        }
     }
 
     @Test

@@ -146,7 +146,9 @@ val SUPPORTED_RAW_CARD_SECURITY_CODE_HINT_PATTERNS: List<Regex> = listOf(
         "(?:cvc|cvv|csc|cvn|cvd|ccv|c-v-v|c-v-c)2?(?:[^a-z]|$)",
     "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?cid(?:[^a-z]|$)",
     "(?i)(?:^|[^a-z])(?:(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?)?" +
-        "(?:verification|security)[\\s_-]?(?:code|number|value)(?:[^a-z]|$)",
+        "security[\\s_-]?(?:code|number|value)(?:[^a-z]|$)",
+    "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?" +
+        "verification[\\s_-]?(?:code|number|value)(?:[^a-z]|$)",
     "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?(?:code|identification)(?:[^a-z]|$)",
 ).map { it.toRegex() }
 

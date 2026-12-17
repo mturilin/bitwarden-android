@@ -24,6 +24,24 @@ internal val OTP_OR_2FA_HINT_PATTERNS: List<Regex> = listOf(
 ).map { it.toRegex() }
 
 /**
+ * Patterns matching SMS/email-delivered codes that should NOT be filled with an authenticator TOTP.
+ */
+private val NON_TOTP_CHANNEL_PATTERNS: List<Regex> = listOf(
+    "(?i)(?:^|[^a-z])(?:sms|email|text[\\s_-]?message|phone)[\\s_-]?".toRegex(),
+)
+
+/**
+ * Patterns matching authenticator / TOTP verification code fields (e.g., Cloudflare's
+ * "Verification code", W3C `one-time-code`, `totp`, `2fa`).
+ */
+private val TOTP_FIELD_HINT_PATTERNS: List<Regex> = listOf(
+    "(?i)(?:^|[^a-z])(?:totp|otp|2fa|two[\\s_-]?factor|mfa|authenticator|" +
+        "one[\\s_-]?time[\\s_-]?code|one[\\s_-]?time[\\s_-]?pass(?:word|code)?)(?:[^a-z]|$)",
+    "(?i)^\\s*(?:verification[\\s_-]?code|auth(?:entication)?[\\s_-]?code|" +
+        "6[\\s_-]?digit[\\s_-]?code)\\s*[:*]?\\s*$",
+).map { it.toRegex() }
+
+/**
  * Patterns matching non-expiration date fields (birth dates, valid-from, issue/start dates)
  * so they are not misclassified as credit card expiration fields.
  */
@@ -110,6 +128,15 @@ internal fun AssistStructure.ViewNode.updatePrecedingLabel(current: String?): St
 internal fun String.isOtpOr2faHint(): Boolean = matchesAnyExpressions(OTP_OR_2FA_HINT_PATTERNS)
 
 /**
+ * Returns `true` if this string represents an authenticator-app TOTP field (excluding SMS/email
+ * verification codes and payment card verification codes).
+ */
+internal fun String.isTotpCodeHint(): Boolean =
+    !matchesAnyExpressions(NON_TOTP_CHANNEL_PATTERNS) &&
+        !matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) &&
+        matchesAnyExpressions(TOTP_FIELD_HINT_PATTERNS)
+
+/**
  * Returns `true` if this string represents a non-expiration date such as DOB or valid-from.
  */
 internal fun String.isIgnoredCardExpHint(): Boolean =
@@ -159,7 +186,9 @@ internal fun classifyFromPrecedingLabel(
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it.length <= MAX_PRECEDING_LABEL_LENGTH }
         ?: return null
-    if (trimmed.containsIgnoredRawHints() || trimmed.isOtpOr2faHint()) return null
+    if (trimmed.containsIgnoredRawHints()) return null
+    if (trimmed.isTotpCodeHint()) return AutofillHint.Login.TOTP
+    if (trimmed.isOtpOr2faHint()) return null
 
     classifyCardFromLabel(trimmed)?.let { return it }
     if (!isIdentityAutofillEnabled) return null

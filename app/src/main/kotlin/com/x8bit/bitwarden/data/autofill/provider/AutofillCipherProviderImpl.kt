@@ -16,9 +16,11 @@ import com.x8bit.bitwarden.data.platform.util.isActive
 import com.x8bit.bitwarden.data.platform.util.subtitle
 import com.x8bit.bitwarden.data.vault.manager.model.GetCipherResult
 import com.x8bit.bitwarden.data.vault.repository.VaultRepository
+import com.x8bit.bitwarden.data.vault.repository.model.GenerateTotpResult
 import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockData
 import com.x8bit.bitwarden.data.vault.repository.util.statusFor
 import timber.log.Timber
+import java.time.Clock
 
 /**
  * The duration, in milliseconds, we should wait while waiting for the vault status to not be
@@ -40,6 +42,7 @@ class AutofillCipherProviderImpl(
     private val cipherMatchingManager: CipherMatchingManager,
     private val vaultRepository: VaultRepository,
     private val policyManager: PolicyManager,
+    private val clock: Clock = Clock.systemUTC(),
 ) : AutofillCipherProvider {
     private val activeUserId: String? get() = authRepository.activeUserId
 
@@ -181,6 +184,14 @@ class AutofillCipherProviderImpl(
                         }
                     }
             }
+    }
+
+    override suspend fun getTotpCodeOrNull(cipherId: String): String? {
+        val totpResult = vaultRepository.generateTotp(
+            time = clock.instant(),
+            cipherId = cipherId,
+        )
+        return (totpResult as? GenerateTotpResult.Success)?.code
     }
 
     /**

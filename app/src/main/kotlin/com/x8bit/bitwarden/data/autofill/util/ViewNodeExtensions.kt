@@ -29,6 +29,8 @@ private const val AUTOFILL_HINT_CC_EXP_MONTH: String = "cc-exp-month"
 private const val AUTOFILL_HINT_CC_EXP_YEAR: String = "cc-exp-year"
 private const val AUTOFILL_HINT_CC_CSC: String = "cc-csc"
 private const val AUTOFILL_HINT_CC_TYPE: String = "cc-type"
+private const val AUTOFILL_HINT_ONE_TIME_CODE: String = "one-time-code"
+private const val AUTOFILL_HINT_2FA_APP_OTP: String = "2faAppOTPCode"
 private const val AUTOFILL_HINT_HONORIFIC_PREFIX: String = "honorific-prefix"
 private const val AUTOFILL_HINT_GIVEN_NAME: String = "given-name"
 private const val AUTOFILL_HINT_ADDITIONAL_NAME: String = "additional-name"
@@ -63,6 +65,8 @@ private val SUPPORTED_VIEW_HINTS: List<String> = listOf(
     View.AUTOFILL_HINT_EMAIL_ADDRESS,
     View.AUTOFILL_HINT_PASSWORD,
     View.AUTOFILL_HINT_USERNAME,
+    AUTOFILL_HINT_ONE_TIME_CODE,
+    AUTOFILL_HINT_2FA_APP_OTP,
 )
 
 /**
@@ -266,6 +270,7 @@ private fun AssistStructure.ViewNode.supportedAutofillHint(
     ?: when {
         this.isLoginUsername(isAutofillImprovementsEnabled) -> AutofillHint.Login.USERNAME
         this.isLoginPassword(isAutofillImprovementsEnabled) -> AutofillHint.Login.PASSWORD
+        this.isTotpField -> AutofillHint.Login.TOTP
         this.isCardExpirationMonthField -> AutofillHint.Card.EXPIRATION_MONTH
         this.isCardExpirationYearField -> AutofillHint.Card.EXPIRATION_YEAR
         this.isCardExpirationDateField -> AutofillHint.Card.EXPIRATION_DATE
@@ -358,6 +363,9 @@ private fun String.toBitwardenAutofillHintOrNull(): AutofillHint? =
         AUTOFILL_HINT_CC_NAME -> AutofillHint.Card.CARDHOLDER
         AUTOFILL_HINT_CC_TYPE -> AutofillHint.Card.BRAND
         View.AUTOFILL_HINT_PASSWORD -> AutofillHint.Login.PASSWORD
+        AUTOFILL_HINT_ONE_TIME_CODE,
+        AUTOFILL_HINT_2FA_APP_OTP,
+            -> AutofillHint.Login.TOTP
         View.AUTOFILL_HINT_EMAIL_ADDRESS,
         View.AUTOFILL_HINT_USERNAME,
             -> AutofillHint.Login.USERNAME
@@ -559,6 +567,15 @@ private val AssistStructure.ViewNode.hasUsernameContentDescription: Boolean
         return description.containsAnyTerms(SUPPORTED_RAW_USERNAME_HINTS) &&
             !description.containsAnyTerms(SUPPORTED_RAW_PASSWORD_HINTS)
     }
+
+/**
+ * Check whether this [AssistStructure.ViewNode] represents a TOTP / 2FA verification code field.
+ */
+@VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+internal val AssistStructure.ViewNode.isTotpField: Boolean
+    get() = idEntry?.isTotpCodeHint() == true ||
+        hint?.isTotpCodeHint() == true ||
+        htmlInfo.isTotpField()
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a card expiration month field.

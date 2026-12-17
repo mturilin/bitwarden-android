@@ -87,6 +87,12 @@ internal fun buildLoginView(
         )
     }
 
+    AutofillHint.Login.TOTP -> {
+        AutofillView.Login.Totp(
+            data = autofillViewData,
+        )
+    }
+
     AutofillHint.Login.USERNAME -> {
         AutofillView.Login.Username(
             data = autofillViewData,

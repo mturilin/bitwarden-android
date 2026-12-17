@@ -156,12 +156,14 @@ object AutofillModule {
         cipherMatchingManager: CipherMatchingManager,
         vaultRepository: VaultRepository,
         policyManager: PolicyManager,
+        clock: Clock,
     ): AutofillCipherProvider =
         AutofillCipherProviderImpl(
             authRepository = authRepository,
             cipherMatchingManager = cipherMatchingManager,
             vaultRepository = vaultRepository,
             policyManager = policyManager,
+            clock = clock,
         )
 
     @Singleton

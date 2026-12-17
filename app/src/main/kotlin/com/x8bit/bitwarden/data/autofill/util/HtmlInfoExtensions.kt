@@ -26,6 +26,12 @@ fun HtmlInfo?.isUsernameField(): Boolean = isInputField &&
     hints().containsAnyTerms(SUPPORTED_RAW_USERNAME_HINTS)
 
 /**
+ * Whether this [HtmlInfo] represents a TOTP / 2FA verification code field.
+ */
+fun HtmlInfo?.isTotpField(): Boolean = isInputField &&
+    hints().any { it.isTotpCodeHint() }
+
+/**
  * Whether this [HtmlInfo] represents a cardholder name field.
  */
 fun HtmlInfo?.isCardholderNameField(): Boolean = isInputField &&

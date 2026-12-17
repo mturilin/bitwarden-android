@@ -28,4 +28,9 @@ interface AutofillCipherProvider {
      * Get all [AutofillCipher.Identity]s for the current user.
      */
     suspend fun getIdentityAutofillCiphers(): List<AutofillCipher.Identity>
+
+    /**
+     * Generates the current TOTP code for [cipherId], or returns `null` if unavailable.
+     */
+    suspend fun getTotpCodeOrNull(cipherId: String): String? = null
 }
