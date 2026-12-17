@@ -26,3 +26,12 @@ Before opening or updating a PR, verify:
 ./gradlew :core:testDebugUnitTest --tests "com.bitwarden.core.data.manager.model.FlagKeyTest"
 ./gradlew :app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"
 ```
+
+## Code Review Scrutiny Checklist (For PR Reviewers)
+
+When reviewing any PR (especially automated upstream syncs or conflict-resolution PRs), explicitly verify and flag any violation of:
+1. **Security boundary**: Confirm fork-only changes do not weaken cryptography, vault storage, authentication, certificate pinning, or network security, and that `secrets/signing.sops.env` remains SOPS-encrypted (never plaintext).
+2. **Fork flag defaults intact**: `FlagKey.IdentityAutofill` and `FlagKey.AutofillImprovements` still default to `true`, and `FlagKeyTest.kt` still asserts both.
+3. **Package ID & self-autofill blocklist intact**: `fdroid` flavor still uses `applicationId = "com.mturilin.bitwarden"` and `AutofillParserImpl.kt` still blocks `androidapp://com.mturilin.bitwarden{,.beta,.dev}`.
+4. **Autofill & TOTP regressions**: Check whether upstream edits to `ViewNodeExtensions.kt`, `HtmlInfoExtensions.kt`, `ViewStructureUtils.kt`, `AutofillParserImpl.kt`, or `FilledDataBuilderImpl.kt` accidentally dropped `id`/`placeholder`/`autocomplete`/`select` support, reintroduced the `"edit"`-drops-`"credit"` bug, broke `selectFocusedAutofillViewOrNull()`, or broke `AutofillView.Login.Totp` inline TOTP autofill.
+5. **Clear recommendation**: End the review with an explicit summary of whether the PR is safe to merge as-is or requires human attention.
