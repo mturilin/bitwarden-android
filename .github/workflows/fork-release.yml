@@ -88,26 +88,48 @@ jobs:
             :core:testDebugUnitTest --tests "com.bitwarden.core.data.manager.model.FlagKeyTest" \
             :app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"
 
-      - name: Decode signing keystore
+      - name: Decrypt SOPS signing secrets & decode keystore
         if: ${{ (inputs.variant || 'release') != 'debug' }}
         env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
-            echo "::error::Missing signing secrets. Set SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD in repository secrets (or choose variant=debug for an immediately installable dev build)."
+          set -euo pipefail
+          if [ -n "$SOPS_AGE_KEY" ] && [ -f "secrets/signing.sops.env" ]; then
+            SOPS_VERSION="v3.13.3"
+            curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64" \
+              -o "${{ runner.temp }}/sops"
+            chmod +x "${{ runner.temp }}/sops"
+
+            "${{ runner.temp }}/sops" --decrypt --input-type dotenv --output-type dotenv \
+              secrets/signing.sops.env > "${{ runner.temp }}/signing.env"
+            set -a
+            # shellcheck disable=SC1091
+            source "${{ runner.temp }}/signing.env"
+            set +a
+            rm -f "${{ runner.temp }}/signing.env"
+          fi
+
+          if [ -z "${SIGNING_KEYSTORE_BASE64:-}" ] || [ -z "${SIGNING_STORE_PASSWORD:-}" ] || [ -z "${SIGNING_KEY_ALIAS:-}" ] || [ -z "${SIGNING_KEY_PASSWORD:-}" ]; then
+            echo "::error::Missing signing secrets. Set SOPS_AGE_KEY (for secrets/signing.sops.env) or SIGNING_KEYSTORE_BASE64/SIGNING_STORE_PASSWORD/SIGNING_KEY_ALIAS/SIGNING_KEY_PASSWORD."
             exit 1
           fi
+
+          echo "::add-mask::$SIGNING_STORE_PASSWORD"
+          echo "::add-mask::$SIGNING_KEY_PASSWORD"
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.keystore"
+          {
+            echo "SIGNING_STORE_PASSWORD=$SIGNING_STORE_PASSWORD"
+            echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS"
+            echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Build F-Droid APK(s)
         env:
           VARIANT: ${{ inputs.variant || 'release' }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           if [ "$VARIANT" = "debug" ]; then
             ./gradlew :app:assembleFdroidDebug

@@ -1,0 +1,4 @@
+creation_rules:
+  - path_regex: .*\.sops\.env$
+    age: >-
+      age1ta9lvjwqpy8el7v36x5zunwrl75spu6u2pvtf47sj5yq49ska3hqqxq4a6
