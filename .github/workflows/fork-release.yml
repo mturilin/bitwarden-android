@@ -65,7 +65,7 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION_CODE=$((20000 + GITHUB_RUN_NUMBER))
+          VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
           sed -i "s/^appVersionCode = \".*\"/appVersionCode = \"${VERSION_CODE}\"/" gradle/libs.versions.toml
 
           VERSION_NAME="$INPUT_VERSION_NAME"
@@ -152,14 +152,10 @@ jobs:
       - name: Collect APKs and SHA-256 checksums
         run: |
           mkdir -p release-artifacts
-          for apk in \
-            app/build/outputs/apk/fdroid/release/com.x8bit.bitwarden-fdroid.apk \
-            app/build/outputs/apk/fdroid/beta/com.x8bit.bitwarden.beta-fdroid.apk \
-            app/build/outputs/apk/fdroid/debug/com.x8bit.bitwarden.dev-fdroid.apk; do
-            if [ -f "$apk" ]; then
-              cp "$apk" release-artifacts/
-              (cd release-artifacts && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
-            fi
+          shopt -s nullglob
+          for apk in app/build/outputs/apk/fdroid/*/*.apk; do
+            cp "$apk" release-artifacts/
+            (cd release-artifacts && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
           done
           ls -la release-artifacts/
 

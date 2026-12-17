@@ -150,6 +150,7 @@ configure<ApplicationExtension> {
         }
         create("fdroid") {
             dimension = "mode"
+            applicationId = "com.mturilin.bitwarden"
         }
     }
 
