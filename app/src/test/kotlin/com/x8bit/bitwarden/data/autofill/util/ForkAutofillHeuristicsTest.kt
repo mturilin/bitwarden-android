@@ -1,6 +1,10 @@
 package com.x8bit.bitwarden.data.autofill.util
 
+import android.view.View
+import android.view.autofill.AutofillId
 import com.x8bit.bitwarden.data.autofill.model.AutofillHint
+import com.x8bit.bitwarden.data.autofill.model.AutofillView
+import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -117,4 +121,60 @@ class ForkAutofillHeuristicsTest {
             classifyFromPrecedingLabel("2FA Verification Code", isIdentityAutofillEnabled = true),
         )
     }
+
+    @Test
+    fun `selectFocusedAutofillViewOrNull prefers Identity for email when no adjacent password`() {
+        val nameId: AutofillId = mockk()
+        val emailId: AutofillId = mockk()
+        val emailData = testViewData(id = emailId, isFocused = true)
+        val identityEmail = AutofillView.Identity.Email(data = emailData)
+        val views = listOf(
+            AutofillView.Identity.PersonNameFull(data = testViewData(id = nameId)),
+            AutofillView.Login.Username(data = emailData),
+            identityEmail,
+        )
+
+        assertEquals(identityEmail, views.selectFocusedAutofillViewOrNull())
+    }
+
+    @Test
+    fun `selectFocusedAutofillViewOrNull prefers Login for email adjacent to password`() {
+        val emailId: AutofillId = mockk()
+        val passwordId: AutofillId = mockk()
+        val emailData = testViewData(id = emailId, isFocused = true)
+        val loginUsername = AutofillView.Login.Username(data = emailData)
+        val views = listOf(
+            loginUsername,
+            AutofillView.Identity.Email(data = emailData),
+            AutofillView.Login.Password(data = testViewData(id = passwordId)),
+        )
+
+        assertEquals(loginUsername, views.selectFocusedAutofillViewOrNull())
+    }
+
+    @Test
+    fun `selectFocusedAutofillViewOrNull prefers Identity for standalone email without password`() {
+        val emailId: AutofillId = mockk()
+        val emailData = testViewData(id = emailId, isFocused = true)
+        val identityEmail = AutofillView.Identity.Email(data = emailData)
+        val views = listOf(
+            AutofillView.Login.Username(data = emailData),
+            identityEmail,
+        )
+
+        assertEquals(identityEmail, views.selectFocusedAutofillViewOrNull())
+    }
+
+    private fun testViewData(
+        id: AutofillId,
+        isFocused: Boolean = false,
+    ): AutofillView.Data = AutofillView.Data(
+        autofillId = id,
+        autofillOptions = emptyList(),
+        autofillType = View.AUTOFILL_TYPE_TEXT,
+        isFocused = isFocused,
+        textValue = null,
+        hasPasswordTerms = false,
+        website = "https://example.com",
+    )
 }

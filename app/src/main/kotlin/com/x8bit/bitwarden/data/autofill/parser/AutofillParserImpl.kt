@@ -22,6 +22,7 @@ import com.x8bit.bitwarden.data.autofill.util.getInlinePresentationSpecs
 import com.x8bit.bitwarden.data.autofill.util.getMaxInlineSuggestionsCount
 import com.x8bit.bitwarden.data.autofill.util.isEmailField
 import com.x8bit.bitwarden.data.autofill.util.isPhoneField
+import com.x8bit.bitwarden.data.autofill.util.selectFocusedAutofillViewOrNull
 import com.x8bit.bitwarden.data.autofill.util.toAutofillView
 import com.x8bit.bitwarden.data.autofill.util.updatePrecedingLabel
 import com.x8bit.bitwarden.data.autofill.util.website
@@ -462,12 +463,8 @@ private fun List<ViewNodeTraversalData>.selectCandidateAutofillViews(
  * is only built when Identity is the only classification available. Falls back to the first entry
  * if nothing is focused.
  */
-private fun List<AutofillView>.firstFocusedOrNull(): AutofillView? {
-    return this.firstOrNull { it.data.isFocused && it !is AutofillView.Identity }
-        ?: this.firstOrNull { it.data.isFocused }
-        ?: this.firstOrNull { it !is AutofillView.Identity }
-        ?: this.firstOrNull()
-}
+private fun List<AutofillView>.firstFocusedOrNull(): AutofillView? =
+    selectFocusedAutofillViewOrNull()
 
 /**
  * This helper function updates the [ViewNodeTraversalData] if necessary for missing password

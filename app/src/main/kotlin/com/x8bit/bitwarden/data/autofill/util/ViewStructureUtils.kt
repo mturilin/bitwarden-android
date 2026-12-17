@@ -94,7 +94,7 @@ val SUPPORTED_RAW_CARD_NUMBER_HINT_PATTERNS: List<Regex> = listOf(
  */
 val SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS: List<Regex> = listOf(
     "(?i)(?:^|[^a-z])(?:(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?)?" +
-        "(?:exp(?:ir(?:ation|y|e))?)(?:[\\s_-]?date)?[\\s_-]?(?:month|mon|mo|mm)" +
+        "(?:exp(?:ir(?:ation|y|es?))?)(?:[\\s_-]?date)?[\\s_-]?(?:month|mon|mo|mm)" +
         "(?![\\s_-]?(?:year|yr|yy))(?:[^a-z]|$)",
     "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?(?:month|mon|mo|mm)" +
         "(?![\\s_-]?(?:year|yr|yy))(?:[^a-z]|$)",
@@ -109,7 +109,7 @@ val SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS: List<Regex> = listOf(
  */
 val SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS: List<Regex> = listOf(
     "(?i)(?:^|[^a-z])(?:(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?)?" +
-        "(?:exp(?:ir(?:ation|y|e))?)(?:[\\s_-]?date)?[\\s_-]?(?:year|yr|yy(?:yy)?)" +
+        "(?:exp(?:ir(?:ation|y|es?))?)(?:[\\s_-]?date)?[\\s_-]?(?:year|yr|yy(?:yy)?)" +
         "(?![\\s_-]?(?:month|mon|mo|mm))(?:[^a-z]|$)",
     "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?(?:year|yr|yy(?:yy)?)" +
         "(?![\\s_-]?(?:month|mon|mo|mm))(?:[^a-z]|$)",
@@ -125,10 +125,10 @@ val SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS: List<Regex> = listOf(
  */
 val SUPPORTED_RAW_CARD_EXP_DATE_HINT_PATTERNS: List<Regex> = listOf(
     "(?i)(?:^|[^a-z])(?:(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?)?" +
-        "(?:exp(?:ir(?:ation|y|e))?)[\\s_-]?date" +
+        "(?:exp(?:ir(?:ation|y|es?))?)[\\s_-]?date" +
         "(?![\\s_-]?(?:(?:month|mon|mo|mm)(?![\\s_-]?(?:year|yr|yy))|" +
         "(?:year|yr|yy(?:yy)?)(?![\\s_-]?(?:month|mon|mo|mm))))(?:[^a-z]|$)",
-    "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?exp(?:ir(?:ation|y|e))?" +
+    "(?i)(?:^|[^a-z])(?:credit[\\s_-]?)?(?:cc|card)[\\s_-]?exp(?:ir(?:ation|y|es?))?" +
         "(?![\\s_-]?(?:month|mon|mo|mm|year|yr|yy))(?:[^a-z]|$)",
     "(?i)(?:^|[^a-z])(?:mm\\s*[-/]\\s*yy(?:yy)?|yy(?:yy)?\\s*[-/]\\s*mm)(?:[^a-z]|$)",
     "(?i)^\\s*(?:exp(?:ir(?:ation|y|es?))?|expfield)\\s*[:*]?\\s*$",

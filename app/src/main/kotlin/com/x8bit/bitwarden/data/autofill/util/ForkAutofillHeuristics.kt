@@ -4,11 +4,13 @@ package com.x8bit.bitwarden.data.autofill.util
 
 import android.app.assist.AssistStructure
 import com.x8bit.bitwarden.data.autofill.model.AutofillHint
+import com.x8bit.bitwarden.data.autofill.model.AutofillView
 
 private const val MIN_EXPIRATION_YEAR: Int = 2025
 private const val MIN_PAST_YEAR_EXCLUSION: Int = 2020
 private const val MIN_FUTURE_YEAR_OPTION_COUNT: Int = 3
 private const val MAX_PRECEDING_LABEL_LENGTH: Int = 60
+private const val ADJACENT_PASSWORD_WINDOW: Int = 2
 private val FOUR_DIGIT_YEAR_REGEX: Regex = "\\b(19\\d{2}|20\\d{2})\\b".toRegex()
 
 /**
@@ -41,6 +43,56 @@ private val SAFE_CITY_REGEX: Regex = "(?i)(?<!(?:pa|ri|li|di|ni|lo))city".toRege
  * Regex matching "state" while excluding "realestate" (e.g., real_estate).
  */
 private val SAFE_STATE_REGEX: Regex = "(?i)(?<!reale)state".toRegex()
+
+/**
+ * Selects the focused [AutofillView] for partition resolution.
+ *
+ * Dual-classified email/phone fields appear as both [AutofillView.Login.Username] and
+ * [AutofillView.Identity.Email]/[AutofillView.Identity.PhoneFull] with the same `autofillId`.
+ * When the user focuses such a field:
+ * - If a [AutofillView.Login.Password] is adjacent (within [ADJACENT_PASSWORD_WINDOW] distinct
+ *   fields), prefer [AutofillView.Login.Username] so login/registration flows work normally.
+ * - Otherwise, if no [AutofillView.Login.Password] is present on the page OR strong identity
+ *   fields (name/address/etc.) exist, prefer the [AutofillView.Identity] view so the user is
+ *   offered their Identity emails/phones instead of passwords.
+ */
+internal fun List<AutofillView>.selectFocusedAutofillViewOrNull(): AutofillView? {
+    val focusedViews = filter { it.data.isFocused }
+    if (focusedViews.isNotEmpty()) {
+        val focusedNonIdentity = focusedViews.firstOrNull { it !is AutofillView.Identity }
+        val focusedIdentity = focusedViews.firstOrNull { it is AutofillView.Identity }
+        if (focusedNonIdentity is AutofillView.Login.Username &&
+            focusedIdentity != null &&
+            focusedNonIdentity.data.autofillId == focusedIdentity.data.autofillId
+        ) {
+            val hasAdjacentPassword = hasAdjacentPasswordField(focusedNonIdentity.data.autofillId)
+            val hasAnyPassword = any { it is AutofillView.Login.Password }
+            val hasStrongIdentity = any {
+                it is AutofillView.Identity &&
+                    it !is AutofillView.Identity.Email &&
+                    it !is AutofillView.Identity.PhoneFull
+            }
+            if (!hasAdjacentPassword && (!hasAnyPassword || hasStrongIdentity)) {
+                return focusedIdentity
+            }
+        }
+        return focusedNonIdentity ?: focusedIdentity
+    }
+    return firstOrNull { it !is AutofillView.Identity } ?: firstOrNull()
+}
+
+private fun List<AutofillView>.hasAdjacentPasswordField(targetId: Any): Boolean {
+    val distinctIds = map { it.data.autofillId }.distinct()
+    val targetIndex = distinctIds.indexOf(targetId)
+    if (targetIndex == -1) return false
+    val passwordIds = filterIsInstance<AutofillView.Login.Password>()
+        .map { it.data.autofillId }
+        .toSet()
+    return distinctIds.indices.any { index ->
+        kotlin.math.abs(index - targetIndex) <= ADJACENT_PASSWORD_WINDOW &&
+            distinctIds[index] in passwordIds
+    }
+}
 
 /**
  * Updates the tracked preceding sibling label as children are traversed.
