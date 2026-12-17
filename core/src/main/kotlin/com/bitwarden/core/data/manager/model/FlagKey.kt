@@ -198,7 +198,7 @@ sealed class FlagKey<out T : Any> {
      */
     data object IdentityAutofill : FlagKey<Boolean>() {
         override val keyName: String = "pm-38138-mobile-identity-autofill"
-        override val defaultValue: Boolean = false
+        override val defaultValue: Boolean = true
     }
 
     /**
@@ -241,7 +241,7 @@ sealed class FlagKey<out T : Any> {
      */
     data object AutofillImprovements : FlagKey<Boolean>() {
         override val keyName: String = "pm-47903-mobile-autofill-improvements-v1"
-        override val defaultValue: Boolean = false
+        override val defaultValue: Boolean = true
     }
 
     /**

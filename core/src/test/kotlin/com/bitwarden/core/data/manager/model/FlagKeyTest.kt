@@ -119,18 +119,24 @@ class FlagKeyTest {
                 FlagKey.Vfo1Foundation,
                 FlagKey.SendControls,
                 FlagKey.SendControlsExistingSends,
-                FlagKey.IdentityAutofill,
                 FlagKey.SdkPinUnlock,
                 FlagKey.SdkPreLogin,
                 FlagKey.SdkCipherOperations,
                 FlagKey.UpdatedOnboardingFlow,
-                FlagKey.AutofillImprovements,
                 FlagKey.AutofillOffBanner,
                 FlagKey.P384Passkeys,
                 FlagKey.P521Passkeys,
                 FlagKey.DesktopAutoType,
             ).all {
                 !it.defaultValue
+            },
+        )
+        assertTrue(
+            listOf(
+                FlagKey.IdentityAutofill,
+                FlagKey.AutofillImprovements,
+            ).all {
+                it.defaultValue
             },
         )
     }

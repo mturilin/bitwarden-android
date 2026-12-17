@@ -1,0 +1,169 @@
+name: Build & Release Signed APK (Fork)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Build variant to assemble (fdroid flavor, no Firebase required)"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - beta
+          - both
+          - debug
+      version-name:
+        description: "Optional versionName override (e.g. 2026.11.0-fork.1)"
+        required: false
+        type: string
+      create-release:
+        description: "Create a GitHub Release with the signed APK(s)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  build-and-release:
+    name: Build Signed F-Droid APK
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure matching Android NDK is installed
+        run: |
+          NDK_VERSION=$(./gradlew -q :app:printNdkVersion | sed -n 's/^ndkVersion=//p' | head -n 1)
+          if [ -n "$NDK_VERSION" ] && [ ! -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties" ]; then
+            echo "Installing Android NDK $NDK_VERSION..."
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          fi
+
+      - name: Configure version code and name
+        id: version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version-name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION_CODE=$((20000 + GITHUB_RUN_NUMBER))
+          sed -i "s/^appVersionCode = \".*\"/appVersionCode = \"${VERSION_CODE}\"/" gradle/libs.versions.toml
+
+          VERSION_NAME="$INPUT_VERSION_NAME"
+          if [ -z "$VERSION_NAME" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -n "$VERSION_NAME" ]; then
+            sed -i "s/^appVersionName = \".*\"/appVersionName = \"${VERSION_NAME}\"/" gradle/libs.versions.toml
+          else
+            VERSION_NAME=$(sed -n 's/^appVersionName = "\(.*\)"/\1/p' gradle/libs.versions.toml)
+          fi
+
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION_NAME ($VERSION_CODE)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run autofill and feature-flag unit tests
+        run: |
+          ./gradlew \
+            :core:testDebugUnitTest --tests "com.bitwarden.core.data.manager.model.FlagKeyTest" \
+            :app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"
+
+      - name: Decode signing keystore
+        if: ${{ (inputs.variant || 'release') != 'debug' }}
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "::error::Missing signing secrets. Set SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD in repository secrets (or choose variant=debug for an immediately installable dev build)."
+            exit 1
+          fi
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.keystore"
+
+      - name: Build F-Droid APK(s)
+        env:
+          VARIANT: ${{ inputs.variant || 'release' }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ "$VARIANT" = "debug" ]; then
+            ./gradlew :app:assembleFdroidDebug
+          else
+            TASKS=()
+            if [ "$VARIANT" = "release" ] || [ "$VARIANT" = "both" ]; then
+              TASKS+=(":app:assembleFdroidRelease")
+            fi
+            if [ "$VARIANT" = "beta" ] || [ "$VARIANT" = "both" ]; then
+              TASKS+=(":app:assembleFdroidBeta")
+            fi
+
+            ./gradlew "${TASKS[@]}" \
+              -Pandroid.injected.signing.store.file="${{ runner.temp }}/release.keystore" \
+              -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$SIGNING_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASSWORD"
+          fi
+
+      - name: Collect APKs and SHA-256 checksums
+        run: |
+          mkdir -p release-artifacts
+          for apk in \
+            app/build/outputs/apk/fdroid/release/com.x8bit.bitwarden-fdroid.apk \
+            app/build/outputs/apk/fdroid/beta/com.x8bit.bitwarden.beta-fdroid.apk \
+            app/build/outputs/apk/fdroid/debug/com.x8bit.bitwarden.dev-fdroid.apk; do
+            if [ -f "$apk" ]; then
+              cp "$apk" release-artifacts/
+              (cd release-artifacts && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
+            fi
+          done
+          ls -la release-artifacts/
+
+      - name: Remove keystore from runner
+        if: always()
+        run: rm -f "${{ runner.temp }}/release.keystore"
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitwarden-fdroid-apks-${{ steps.version.outputs.version_name }}
+          path: release-artifacts/*
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.create-release == true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.version_name) }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/* --clobber
+          else
+            gh release create "$TAG" release-artifacts/* \
+              --title "Bitwarden Android $VERSION_NAME (build $VERSION_CODE)" \
+              --generate-notes
+          fi

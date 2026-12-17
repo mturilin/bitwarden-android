@@ -547,6 +547,7 @@ private fun AssistStructure.ViewNode.traverse(
     isIdentityAutofillEnabled: Boolean,
     isAutofillImprovementsEnabled: Boolean,
     depth: Int,
+    precedingLabel: String? = null,
 ): ViewNodeTraversalData {
     // Set up mutable lists for collecting valid AutofillViews and ignorable view ids.
     val mutableAutofillViewList: MutableList<AutofillView> = mutableListOf()
@@ -571,6 +572,7 @@ private fun AssistStructure.ViewNode.traverse(
             parentWebsite = parentWebsite,
             isIdentityAutofillEnabled = isIdentityAutofillEnabled,
             isAutofillImprovementsEnabled = isAutofillImprovementsEnabled,
+            precedingLabel = precedingLabel,
         )
         ?.also { view ->
             if (view !is AutofillView.Unused) {
@@ -596,15 +598,19 @@ private fun AssistStructure.ViewNode.traverse(
         }
         ?: autofillId?.run(mutableIgnoreAutofillIdList::add)
     this.logViewNode(depth = depth)
-    // Recursively traverse all of this view node's children.
+    // Recursively traverse all of this view node's children, tracking the nearest preceding
+    // non-input sibling label text as a fallback for opaque inputs with no direct hints.
+    var lastSiblingLabel: String? = null
     for (i in 0 until childCount) {
+        val child = getChildAt(i)
         // Extract the traversal data from each child view node and add it to the lists.
-        getChildAt(i)
+        child
             .traverse(
                 parentWebsite = website,
                 isIdentityAutofillEnabled = isIdentityAutofillEnabled,
                 isAutofillImprovementsEnabled = isAutofillImprovementsEnabled,
                 depth = depth + 1,
+                precedingLabel = lastSiblingLabel,
             )
             .let { viewNodeTraversalData ->
                 // Ids already claimed by an ancestor's own view (e.g. a container-redirect
@@ -649,6 +655,13 @@ private fun AssistStructure.ViewNode.traverse(
                 // there is somehow more than one.
                 storedUrlBarWebsites.addAll(viewNodeTraversalData.urlBarWebsites)
             }
+        val childLabelText = child.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val isChildFormControl = child.htmlInfo?.tag in setOf("input", "select", "textarea")
+        if (childLabelText != null && !isChildFormControl) {
+            lastSiblingLabel = childLabelText
+        } else if (isChildFormControl) {
+            lastSiblingLabel = null
+        }
     }
 
     // Build a new traversal data structure with this view node's data, and that of all of its

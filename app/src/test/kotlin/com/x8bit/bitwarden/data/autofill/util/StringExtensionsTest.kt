@@ -86,6 +86,21 @@ class StringExtensionsTest {
     }
 
     @Test
+    fun `containsIgnoredRawHints returns true for edit and search terms but false for credit`() {
+        assertTrue("edit".containsIgnoredRawHints())
+        assertTrue("edit_text".containsIgnoredRawHints())
+        assertTrue("editText".containsIgnoredRawHints())
+        assertTrue("search_box".containsIgnoredRawHints())
+        assertTrue("find".containsIgnoredRawHints())
+        assertTrue("recipient".containsIgnoredRawHints())
+
+        assertFalse("credit".containsIgnoredRawHints())
+        assertFalse("credit_card_number".containsIgnoredRawHints())
+        assertFalse("Credit Card Number".containsIgnoredRawHints())
+        assertFalse("creditCardNumber".containsIgnoredRawHints())
+    }
+
+    @Test
     fun `toLowerCaseAndStripNonAlpha returns lowercase string with non-alpha characters removed`() {
         val string = "Hello, World!"
         val actual = string.toLowerCaseAndStripNonAlpha()

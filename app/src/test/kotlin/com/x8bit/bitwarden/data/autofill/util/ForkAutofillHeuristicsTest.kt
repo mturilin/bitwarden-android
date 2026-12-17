@@ -1,0 +1,120 @@
+package com.x8bit.bitwarden.data.autofill.util
+
+import com.x8bit.bitwarden.data.autofill.model.AutofillHint
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ForkAutofillHeuristicsTest {
+
+    @Test
+    fun `isOtpOr2faHint should match 2FA, OTP, SMS, and email verification codes`() {
+        listOf(
+            "otp_verification_code",
+            "mfa_security_code",
+            "sms_verification_code",
+            "email_verification_code",
+            "email_code",
+            "Authenticator security code",
+            "Enter 2FA code",
+        ).forEach { hint ->
+            assertTrue(hint.isOtpOr2faHint(), "Expected OTP/2FA match for: $hint")
+        }
+
+        listOf(
+            "security_code",
+            "card_verification_code",
+            "cvv",
+            "email",
+        ).forEach { hint ->
+            assertFalse(hint.isOtpOr2faHint(), "Expected no OTP/2FA match for: $hint")
+        }
+    }
+
+    @Test
+    fun `isIgnoredCardExpHint should match valid_from and birth dates`() {
+        assertTrue("Valid from (MM/YY)".isIgnoredCardExpHint())
+        assertTrue("start_date".isIgnoredCardExpHint())
+        assertTrue("birth_month".isIgnoredCardExpHint())
+        assertTrue("date_of_birth".isIgnoredCardExpHint())
+
+        assertFalse("expiration_date".isIgnoredCardExpHint())
+        assertFalse("MM/YY".isIgnoredCardExpHint())
+    }
+
+    @Test
+    fun `matchesSafeLocalityHint and matchesSafeRegionHint should avoid substring traps`() {
+        assertTrue("city".matchesSafeLocalityHint())
+        assertTrue("addresshomecity".matchesSafeLocalityHint())
+        assertTrue("town".matchesSafeLocalityHint())
+        assertTrue("suburb".matchesSafeLocalityHint())
+        assertFalse("opacity".matchesSafeLocalityHint())
+        assertFalse("capacity".matchesSafeLocalityHint())
+        assertFalse("velocity".matchesSafeLocalityHint())
+        assertFalse("electricity".matchesSafeLocalityHint())
+
+        assertTrue("state".matchesSafeRegionHint())
+        assertTrue("addresshomestate".matchesSafeRegionHint())
+        assertTrue("province".matchesSafeRegionHint())
+        assertFalse("realestate".matchesSafeRegionHint())
+    }
+
+    @Test
+    fun `isFutureExpirationYearOptions should detect expiration year selects and reject DOB`() {
+        assertTrue(
+            isFutureExpirationYearOptions(
+                listOf("Year", "2026", "2027", "2028", "2029", "2030"),
+            ),
+        )
+        assertFalse(
+            isFutureExpirationYearOptions(
+                listOf("Year", "1990", "1991", "1992", "1993", "1994"),
+            ),
+        )
+        assertFalse(
+            isFutureExpirationYearOptions(
+                listOf("Year", "1980", "2026", "2027", "2028"),
+            ),
+        )
+    }
+
+    @Test
+    fun `classifyFromPrecedingLabel should classify opaque inputs and respect anti-clues`() {
+        assertEquals(
+            AutofillHint.Card.NUMBER,
+            classifyFromPrecedingLabel("Card Number", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Card.EXPIRATION_DATE,
+            classifyFromPrecedingLabel("Expiration Date (MM/YY)", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Card.SECURITY_CODE,
+            classifyFromPrecedingLabel("Security Code (CVV)", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Card.CARDHOLDER,
+            classifyFromPrecedingLabel("Name on Card", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Identity.PERSON_NAME_GIVEN,
+            classifyFromPrecedingLabel("First Name", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Identity.ADDRESS_STREET,
+            classifyFromPrecedingLabel("Street Address", isIdentityAutofillEnabled = true),
+        )
+        assertEquals(
+            AutofillHint.Identity.POSTAL_CODE,
+            classifyFromPrecedingLabel("Postal Code", isIdentityAutofillEnabled = true),
+        )
+        assertNull(
+            classifyFromPrecedingLabel("Health Card Number", isIdentityAutofillEnabled = true),
+        )
+        assertNull(
+            classifyFromPrecedingLabel("2FA Verification Code", isIdentityAutofillEnabled = true),
+        )
+    }
+}

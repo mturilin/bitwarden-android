@@ -18,13 +18,22 @@ fun String.containsAnyTerms(
     }
 
 /**
- * Check whether this string matches any of these [expressions].
+ * Check whether this string contains a match for any of these [expressions].
  */
 fun String.matchesAnyExpressions(
     expressions: List<Regex>,
 ): Boolean =
     expressions.any {
-        this.matches(regex = it)
+        it.containsMatchIn(this)
+    }
+
+/**
+ * Check whether this string contains any ignored raw autofill hint terms without matching
+ * non-leading substrings such as "edit" inside "credit".
+ */
+fun String.containsIgnoredRawHints(): Boolean =
+    IGNORED_RAW_HINT_PATTERNS.any {
+        it.containsMatchIn(this)
     }
 
 /**

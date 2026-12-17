@@ -1,0 +1,173 @@
+@file:Suppress("TooManyFunctions")
+
+package com.x8bit.bitwarden.data.autofill.util
+
+import com.x8bit.bitwarden.data.autofill.model.AutofillHint
+
+private const val MIN_EXPIRATION_YEAR: Int = 2025
+private const val MIN_PAST_YEAR_EXCLUSION: Int = 2020
+private const val MIN_FUTURE_YEAR_OPTION_COUNT: Int = 3
+private const val MAX_PRECEDING_LABEL_LENGTH: Int = 60
+private val FOUR_DIGIT_YEAR_REGEX: Regex = "\\b(19\\d{2}|20\\d{2})\\b".toRegex()
+
+/**
+ * Patterns matching 2FA / OTP / MFA / SMS / email verification codes so they are not
+ * misclassified as card security codes (CVC/CVV) or login usernames.
+ */
+internal val OTP_OR_2FA_HINT_PATTERNS: List<Regex> = listOf(
+    "(?i)(?:^|[^a-z])(?:otp|totp|2fa|two[\\s_-]?factor|mfa|authenticator|" +
+        "one[\\s_-]?time)(?:[^a-z]|$)",
+    "(?i)(?:^|[^a-z])(?:sms|email)[\\s_-]?(?:verification[\\s_-]?)?code(?:[^a-z]|$)",
+).map { it.toRegex() }
+
+/**
+ * Patterns matching non-expiration date fields (birth dates, valid-from, issue/start dates)
+ * so they are not misclassified as credit card expiration fields.
+ */
+internal val IGNORED_CARD_EXP_HINT_PATTERNS: List<Regex> = listOf(
+    "(?i)(?:valid[\\s_-]?from|start[\\s_-]?date|issue(?:d)?[\\s_-]?date)",
+    "(?i)(?:^|[^a-z])(?:dob|date[\\s_-]?of[\\s_-]?birth|" +
+        "birth[\\s_-]?(?:date|month|year))(?:[^a-z]|$)",
+).map { it.toRegex() }
+
+/**
+ * Regex matching "city" while excluding common non-city English words ending in "-city"
+ * (e.g., opacity, capacity, velocity, electricity, publicity, ethnicity).
+ */
+private val SAFE_CITY_REGEX: Regex = "(?i)(?<!(?:pa|ri|li|di|ni|lo))city".toRegex()
+
+/**
+ * Regex matching "state" while excluding "estate" (e.g., real_estate).
+ */
+private val SAFE_STATE_REGEX: Regex = "(?i)(?<!e)state".toRegex()
+
+/**
+ * Returns `true` if this string represents an OTP / 2FA / MFA / SMS / email verification code.
+ */
+internal fun String.isOtpOr2faHint(): Boolean = matchesAnyExpressions(OTP_OR_2FA_HINT_PATTERNS)
+
+/**
+ * Returns `true` if this string represents a non-expiration date such as DOB or valid-from.
+ */
+internal fun String.isIgnoredCardExpHint(): Boolean =
+    matchesAnyExpressions(IGNORED_CARD_EXP_HINT_PATTERNS)
+
+/**
+ * Returns `true` if this alpha-only string matches a locality (city) term without
+ * false-positiving on words like "opacity", "capacity", or "velocity".
+ */
+internal fun String.matchesSafeLocalityHint(): Boolean =
+    SAFE_CITY_REGEX.containsMatchIn(this) ||
+        containsAnyTerms(SUPPORTED_RAW_ADDRESS_LOCALITY_NON_CITY_HINTS)
+
+/**
+ * Returns `true` if this alpha-only string matches a region (state/province) term without
+ * false-positiving on words like "real_estate".
+ */
+internal fun String.matchesSafeRegionHint(): Boolean =
+    SAFE_STATE_REGEX.containsMatchIn(this) ||
+        containsAnyTerms(SUPPORTED_RAW_ADDRESS_REGION_NON_STATE_HINTS)
+
+/**
+ * Returns `true` if [autofillOptions] looks like a card expiration year dropdown (at least 3
+ * future 4-digit years and no past years before [MIN_PAST_YEAR_EXCLUSION], excluding birth-year
+ * selectors).
+ */
+internal fun isFutureExpirationYearOptions(autofillOptions: List<String>): Boolean {
+    if (autofillOptions.size < MIN_FUTURE_YEAR_OPTION_COUNT) return false
+    val years = autofillOptions.mapNotNull { option ->
+        FOUR_DIGIT_YEAR_REGEX.find(option)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+    if (years.size < MIN_FUTURE_YEAR_OPTION_COUNT) return false
+    val minYear = years.minOrNull() ?: return false
+    val futureCount = years.count { it >= MIN_EXPIRATION_YEAR }
+    return minYear >= MIN_PAST_YEAR_EXCLUSION && futureCount >= MIN_FUTURE_YEAR_OPTION_COUNT
+}
+
+/**
+ * Fallback classification using a short preceding sibling label (e.g., `<label>Card Number</label>`
+ * immediately before an opaque `<input>`). Only invoked when the input itself has no direct hints.
+ */
+internal fun classifyFromPrecedingLabel(
+    label: String?,
+    isIdentityAutofillEnabled: Boolean,
+): AutofillHint? {
+    val trimmed = label
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && it.length <= MAX_PRECEDING_LABEL_LENGTH }
+        ?: return null
+    if (trimmed.containsIgnoredRawHints() || trimmed.isOtpOr2faHint()) return null
+
+    classifyCardFromLabel(trimmed)?.let { return it }
+    if (!isIdentityAutofillEnabled) return null
+    return classifyIdentityFromLabel(trimmed)
+}
+
+private fun classifyCardFromLabel(label: String): AutofillHint.Card? {
+    if (label.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS)) return null
+    val isIgnoredExp = label.isIgnoredCardExpHint()
+    return when {
+        !isIgnoredExp && label.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS) ->
+            AutofillHint.Card.EXPIRATION_MONTH
+
+        !isIgnoredExp && label.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS) ->
+            AutofillHint.Card.EXPIRATION_YEAR
+
+        !isIgnoredExp && label.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_DATE_HINT_PATTERNS) ->
+            AutofillHint.Card.EXPIRATION_DATE
+
+        label.matchesAnyExpressions(SUPPORTED_RAW_CARD_NUMBER_HINT_PATTERNS) ->
+            AutofillHint.Card.NUMBER
+
+        label.matchesAnyExpressions(SUPPORTED_RAW_CARD_SECURITY_CODE_HINT_PATTERNS) ->
+            AutofillHint.Card.SECURITY_CODE
+
+        label.matchesAnyExpressions(SUPPORTED_RAW_CARDHOLDER_NAME_HINT_PATTERNS) ->
+            AutofillHint.Card.CARDHOLDER
+
+        else -> null
+    }
+}
+
+@Suppress("CyclomaticComplexMethod")
+private fun classifyIdentityFromLabel(label: String): AutofillHint.Identity? {
+    val alpha = label.toLowerCaseAndStripNonAlpha()
+    val alnum = label.toLowerCaseAndStripNonAlphanumeric()
+    return when {
+        alpha.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_GIVEN_HINTS) ||
+            alnum in SUPPORTED_EXACT_PERSON_NAME_GIVEN_HINTS ->
+            AutofillHint.Identity.PERSON_NAME_GIVEN
+
+        alpha.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_FAMILY_HINTS) ||
+            alnum in SUPPORTED_EXACT_PERSON_NAME_FAMILY_HINTS ->
+            AutofillHint.Identity.PERSON_NAME_FAMILY
+
+        alpha.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_FULL_HINTS) ||
+            alnum in SUPPORTED_EXACT_PERSON_NAME_FULL_HINTS ->
+            AutofillHint.Identity.PERSON_NAME_FULL
+
+        alnum.containsAnyTerms(SUPPORTED_RAW_ADDRESS_EXTENDED_HINTS) ||
+            alnum in SUPPORTED_EXACT_ADDRESS_EXTENDED_HINTS ->
+            AutofillHint.Identity.ADDRESS_EXTENDED
+
+        alpha.containsAnyTerms(SUPPORTED_RAW_ADDRESS_STREET_HINTS) ||
+            alnum.containsAnyTerms(SUPPORTED_RAW_ADDRESS_STREET_ALPHANUMERIC_HINTS) ||
+            alnum in SUPPORTED_EXACT_ADDRESS_STREET_HINTS ->
+            AutofillHint.Identity.ADDRESS_STREET
+
+        alpha.matchesSafeLocalityHint() -> AutofillHint.Identity.ADDRESS_LOCALITY
+        alpha.matchesSafeRegionHint() -> AutofillHint.Identity.ADDRESS_REGION
+        alpha.containsAnyTerms(SUPPORTED_RAW_ADDRESS_COUNTRY_HINTS) ->
+            AutofillHint.Identity.ADDRESS_COUNTRY
+
+        alpha.containsAnyTerms(SUPPORTED_RAW_POSTAL_CODE_HINTS) ||
+            alnum in SUPPORTED_EXACT_POSTAL_CODE_HINTS ->
+            AutofillHint.Identity.POSTAL_CODE
+
+        alpha.containsAnyTerms(SUPPORTED_RAW_COMPANY_HINTS) ||
+            alnum in SUPPORTED_EXACT_COMPANY_HINTS ->
+            AutofillHint.Identity.COMPANY
+
+        else -> null
+    }
+}

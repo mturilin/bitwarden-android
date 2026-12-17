@@ -18,12 +18,31 @@ import com.x8bit.bitwarden.data.autofill.model.AutofillView
 private const val DEFAULT_SCHEME: String = "https"
 
 /**
- * The W3C HTML `autocomplete="address-line2"` token, surfaced verbatim by Chrome in
- * [AssistStructure.ViewNode.getAutofillHints]. Kept as a raw string because no androidx
- * [HintConstants] value equals it — [HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_EXTENDED_ADDRESS]
- * is "extendedAddress", which Chrome does not emit.
+ * W3C HTML `autocomplete` tokens surfaced verbatim by browsers in
+ * [AssistStructure.ViewNode.getAutofillHints] where no Android [View] or [HintConstants]
+ * constant matches the exact token.
  */
+private const val AUTOFILL_HINT_CC_NAME: String = "cc-name"
+private const val AUTOFILL_HINT_CC_NUMBER: String = "cc-number"
+private const val AUTOFILL_HINT_CC_EXP: String = "cc-exp"
+private const val AUTOFILL_HINT_CC_EXP_MONTH: String = "cc-exp-month"
+private const val AUTOFILL_HINT_CC_EXP_YEAR: String = "cc-exp-year"
+private const val AUTOFILL_HINT_CC_CSC: String = "cc-csc"
+private const val AUTOFILL_HINT_CC_TYPE: String = "cc-type"
+private const val AUTOFILL_HINT_HONORIFIC_PREFIX: String = "honorific-prefix"
+private const val AUTOFILL_HINT_GIVEN_NAME: String = "given-name"
+private const val AUTOFILL_HINT_ADDITIONAL_NAME: String = "additional-name"
+private const val AUTOFILL_HINT_FAMILY_NAME: String = "family-name"
+private const val AUTOFILL_HINT_STREET_ADDRESS: String = "street-address"
+private const val AUTOFILL_HINT_ADDRESS_LINE_1: String = "address-line1"
 private const val AUTOFILL_HINT_ADDRESS_LINE_2: String = "address-line2"
+private const val AUTOFILL_HINT_ADDRESS_LEVEL_1: String = "address-level1"
+private const val AUTOFILL_HINT_ADDRESS_LEVEL_2: String = "address-level2"
+private const val AUTOFILL_HINT_COUNTRY_NAME: String = "country-name"
+private const val AUTOFILL_HINT_POSTAL_CODE_W3C: String = "postal-code"
+private const val AUTOFILL_HINT_ORGANIZATION: String = "organization"
+private const val AUTOFILL_HINT_TEL: String = "tel"
+private const val AUTOFILL_HINT_TEL_NATIONAL: String = "tel-national"
 
 /**
  * The supported autofill Android View hints that predate identity autofill.
@@ -34,6 +53,13 @@ private val SUPPORTED_VIEW_HINTS: List<String> = listOf(
     View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE,
     View.AUTOFILL_HINT_CREDIT_CARD_NUMBER,
     View.AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE,
+    AUTOFILL_HINT_CC_NAME,
+    AUTOFILL_HINT_CC_NUMBER,
+    AUTOFILL_HINT_CC_EXP,
+    AUTOFILL_HINT_CC_EXP_MONTH,
+    AUTOFILL_HINT_CC_EXP_YEAR,
+    AUTOFILL_HINT_CC_CSC,
+    AUTOFILL_HINT_CC_TYPE,
     View.AUTOFILL_HINT_EMAIL_ADDRESS,
     View.AUTOFILL_HINT_PASSWORD,
     View.AUTOFILL_HINT_USERNAME,
@@ -47,20 +73,32 @@ private val SUPPORTED_VIEW_HINTS: List<String> = listOf(
 private val SUPPORTED_IDENTITY_VIEW_HINTS: List<String> = listOf(
     HintConstants.AUTOFILL_HINT_PERSON_NAME,
     HintConstants.AUTOFILL_HINT_PERSON_NAME_PREFIX,
+    AUTOFILL_HINT_HONORIFIC_PREFIX,
     HintConstants.AUTOFILL_HINT_PERSON_NAME_GIVEN,
+    AUTOFILL_HINT_GIVEN_NAME,
     HintConstants.AUTOFILL_HINT_PERSON_NAME_MIDDLE,
+    AUTOFILL_HINT_ADDITIONAL_NAME,
     HintConstants.AUTOFILL_HINT_PERSON_NAME_FAMILY,
+    AUTOFILL_HINT_FAMILY_NAME,
     View.AUTOFILL_HINT_POSTAL_ADDRESS,
     HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_STREET_ADDRESS,
+    AUTOFILL_HINT_STREET_ADDRESS,
+    AUTOFILL_HINT_ADDRESS_LINE_1,
     HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_EXTENDED_ADDRESS,
     HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_APT_NUMBER,
-    // Raw W3C `autocomplete` token Chrome reports verbatim; no androidx constant equals it.
     AUTOFILL_HINT_ADDRESS_LINE_2,
     HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_LOCALITY,
+    AUTOFILL_HINT_ADDRESS_LEVEL_2,
     HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_REGION,
+    AUTOFILL_HINT_ADDRESS_LEVEL_1,
     HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_COUNTRY,
+    AUTOFILL_HINT_COUNTRY_NAME,
     View.AUTOFILL_HINT_POSTAL_CODE,
+    AUTOFILL_HINT_POSTAL_CODE_W3C,
+    AUTOFILL_HINT_ORGANIZATION,
     View.AUTOFILL_HINT_PHONE,
+    AUTOFILL_HINT_TEL,
+    AUTOFILL_HINT_TEL_NATIONAL,
 )
 
 /**
@@ -89,11 +127,13 @@ fun AssistStructure.ViewNode.toAutofillView(
     parentWebsite: String?,
     isIdentityAutofillEnabled: Boolean,
     isAutofillImprovementsEnabled: Boolean,
+    precedingLabel: String? = null,
 ): AutofillView? {
     val nonNullAutofillId = this.autofillId ?: return null
     val hint = this.supportedAutofillHint(
         isIdentityAutofillEnabled = isIdentityAutofillEnabled,
         isAutofillImprovementsEnabled = isAutofillImprovementsEnabled,
+        precedingLabel = precedingLabel,
     )
     val isInput = this.isInputField
     if (hint == null && !isInput) return null
@@ -219,6 +259,7 @@ internal fun AssistStructure.ViewNode.toAutofillViewData(
 private fun AssistStructure.ViewNode.supportedAutofillHint(
     isIdentityAutofillEnabled: Boolean,
     isAutofillImprovementsEnabled: Boolean,
+    precedingLabel: String? = null,
 ): AutofillHint? = firstSupportedAutofillHintOrNull(
     isIdentityAutofillEnabled = isIdentityAutofillEnabled,
 )
@@ -240,21 +281,37 @@ private fun AssistStructure.ViewNode.supportedAutofillHint(
         this.isPersonNameGivenField -> AutofillHint.Identity.PERSON_NAME_GIVEN
         this.isPersonNameMiddleField -> AutofillHint.Identity.PERSON_NAME_MIDDLE
         this.isPersonNameFamilyField -> AutofillHint.Identity.PERSON_NAME_FAMILY
-        // Must be checked before isPostalAddressFullField: a line-2 name like "billing_address_2"
-        // also substring-matches the postal-full terms, so the more specific check has to win.
+        // Specific address subfields must be checked before isPostalAddressFullField so that
+        // composite hints like `autocomplete="shipping address-line1"` or
+        // `autocomplete="shipping address-level2"` (which contain "shippingaddress") resolve to
+        // their specific subfield rather than POSTAL_ADDRESS_FULL.
         this.isAddressExtendedField -> AutofillHint.Identity.ADDRESS_EXTENDED
-        this.isPostalAddressFullField -> AutofillHint.Identity.POSTAL_ADDRESS_FULL
         this.isAddressStreetField -> AutofillHint.Identity.ADDRESS_STREET
         this.isAddressLocalityField -> AutofillHint.Identity.ADDRESS_LOCALITY
         this.isAddressRegionField -> AutofillHint.Identity.ADDRESS_REGION
         this.isAddressCountryField -> AutofillHint.Identity.ADDRESS_COUNTRY
         this.isPostalCodeField -> AutofillHint.Identity.POSTAL_CODE
+        this.isPostalAddressFullField -> AutofillHint.Identity.POSTAL_ADDRESS_FULL
         this.isPhoneField -> AutofillHint.Login.USERNAME
         this.isCompanyField -> AutofillHint.Identity.COMPANY
         this.isSsnField -> AutofillHint.Identity.SSN
         this.isPassportNumberField -> AutofillHint.Identity.PASSPORT_NUMBER
         this.isLicenseNumberField -> AutofillHint.Identity.LICENSE_NUMBER
         else -> null
+    }
+    ?: if (this.isInputField) {
+        if (!containsIgnoredCardExpHintTerms() &&
+            isFutureExpirationYearOptions(autofillOptions.orEmpty().map { it.toString() })
+        ) {
+            AutofillHint.Card.EXPIRATION_YEAR
+        } else {
+            classifyFromPrecedingLabel(
+                label = precedingLabel,
+                isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+            )
+        }
+    } else {
+        null
     }
 
 /**
@@ -275,46 +332,85 @@ private fun AssistStructure.ViewNode.firstSupportedAutofillHintOrNull(
         ?.toBitwardenAutofillHintOrNull()
 }
 
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun String.toBitwardenAutofillHintOrNull(): AutofillHint? =
     when (this) {
-        View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH -> AutofillHint.Card.EXPIRATION_MONTH
-        View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR -> AutofillHint.Card.EXPIRATION_YEAR
-        View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE -> AutofillHint.Card.EXPIRATION_DATE
-        View.AUTOFILL_HINT_CREDIT_CARD_NUMBER -> AutofillHint.Card.NUMBER
-        View.AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE -> AutofillHint.Card.SECURITY_CODE
+        View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH,
+        AUTOFILL_HINT_CC_EXP_MONTH,
+            -> AutofillHint.Card.EXPIRATION_MONTH
+
+        View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR,
+        AUTOFILL_HINT_CC_EXP_YEAR,
+            -> AutofillHint.Card.EXPIRATION_YEAR
+
+        View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE,
+        AUTOFILL_HINT_CC_EXP,
+            -> AutofillHint.Card.EXPIRATION_DATE
+
+        View.AUTOFILL_HINT_CREDIT_CARD_NUMBER,
+        AUTOFILL_HINT_CC_NUMBER,
+            -> AutofillHint.Card.NUMBER
+
+        View.AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE,
+        AUTOFILL_HINT_CC_CSC,
+            -> AutofillHint.Card.SECURITY_CODE
+
+        AUTOFILL_HINT_CC_NAME -> AutofillHint.Card.CARDHOLDER
+        AUTOFILL_HINT_CC_TYPE -> AutofillHint.Card.BRAND
         View.AUTOFILL_HINT_PASSWORD -> AutofillHint.Login.PASSWORD
         View.AUTOFILL_HINT_EMAIL_ADDRESS,
         View.AUTOFILL_HINT_USERNAME,
             -> AutofillHint.Login.USERNAME
 
         HintConstants.AUTOFILL_HINT_PERSON_NAME -> AutofillHint.Identity.PERSON_NAME_FULL
-        HintConstants.AUTOFILL_HINT_PERSON_NAME_PREFIX -> AutofillHint.Identity.PERSON_NAME_PREFIX
-        HintConstants.AUTOFILL_HINT_PERSON_NAME_GIVEN -> AutofillHint.Identity.PERSON_NAME_GIVEN
-        HintConstants.AUTOFILL_HINT_PERSON_NAME_MIDDLE -> AutofillHint.Identity.PERSON_NAME_MIDDLE
-        HintConstants.AUTOFILL_HINT_PERSON_NAME_FAMILY -> AutofillHint.Identity.PERSON_NAME_FAMILY
+        HintConstants.AUTOFILL_HINT_PERSON_NAME_PREFIX,
+        AUTOFILL_HINT_HONORIFIC_PREFIX,
+            -> AutofillHint.Identity.PERSON_NAME_PREFIX
+
+        HintConstants.AUTOFILL_HINT_PERSON_NAME_GIVEN,
+        AUTOFILL_HINT_GIVEN_NAME,
+            -> AutofillHint.Identity.PERSON_NAME_GIVEN
+
+        HintConstants.AUTOFILL_HINT_PERSON_NAME_MIDDLE,
+        AUTOFILL_HINT_ADDITIONAL_NAME,
+            -> AutofillHint.Identity.PERSON_NAME_MIDDLE
+
+        HintConstants.AUTOFILL_HINT_PERSON_NAME_FAMILY,
+        AUTOFILL_HINT_FAMILY_NAME,
+            -> AutofillHint.Identity.PERSON_NAME_FAMILY
+
         View.AUTOFILL_HINT_POSTAL_ADDRESS -> AutofillHint.Identity.POSTAL_ADDRESS_FULL
-        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_STREET_ADDRESS -> {
-            AutofillHint.Identity.ADDRESS_STREET
-        }
+        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_STREET_ADDRESS,
+        AUTOFILL_HINT_STREET_ADDRESS,
+        AUTOFILL_HINT_ADDRESS_LINE_1,
+            -> AutofillHint.Identity.ADDRESS_STREET
 
         HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_EXTENDED_ADDRESS,
         HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_APT_NUMBER,
         AUTOFILL_HINT_ADDRESS_LINE_2,
-            -> {
-            AutofillHint.Identity.ADDRESS_EXTENDED
-        }
+            -> AutofillHint.Identity.ADDRESS_EXTENDED
 
-        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_LOCALITY -> {
-            AutofillHint.Identity.ADDRESS_LOCALITY
-        }
+        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_LOCALITY,
+        AUTOFILL_HINT_ADDRESS_LEVEL_2,
+            -> AutofillHint.Identity.ADDRESS_LOCALITY
 
-        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_REGION -> AutofillHint.Identity.ADDRESS_REGION
-        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_COUNTRY -> {
-            AutofillHint.Identity.ADDRESS_COUNTRY
-        }
+        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_REGION,
+        AUTOFILL_HINT_ADDRESS_LEVEL_1,
+            -> AutofillHint.Identity.ADDRESS_REGION
 
-        View.AUTOFILL_HINT_POSTAL_CODE -> AutofillHint.Identity.POSTAL_CODE
-        View.AUTOFILL_HINT_PHONE -> AutofillHint.Login.USERNAME
+        HintConstants.AUTOFILL_HINT_POSTAL_ADDRESS_COUNTRY,
+        AUTOFILL_HINT_COUNTRY_NAME,
+            -> AutofillHint.Identity.ADDRESS_COUNTRY
+
+        View.AUTOFILL_HINT_POSTAL_CODE,
+        AUTOFILL_HINT_POSTAL_CODE_W3C,
+            -> AutofillHint.Identity.POSTAL_CODE
+
+        AUTOFILL_HINT_ORGANIZATION -> AutofillHint.Identity.COMPANY
+        View.AUTOFILL_HINT_PHONE,
+        AUTOFILL_HINT_TEL,
+        AUTOFILL_HINT_TEL_NATIONAL,
+            -> AutofillHint.Login.USERNAME
 
         else -> null
     }
@@ -428,10 +524,13 @@ internal fun AssistStructure.ViewNode.hasPasswordTerms(): Boolean =
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isUsernameField: Boolean
-    get() = inputType.isUsernameInputType ||
-        idEntry?.containsAnyTerms(SUPPORTED_RAW_USERNAME_HINTS) == true ||
-        hint?.containsAnyTerms(SUPPORTED_RAW_USERNAME_HINTS) == true ||
-        htmlInfo.isUsernameField()
+    get() = !containsOtpOr2faHintTerms() &&
+        (
+            inputType.isUsernameInputType ||
+                idEntry?.containsAnyTerms(SUPPORTED_RAW_USERNAME_HINTS) == true ||
+                hint?.containsAnyTerms(SUPPORTED_RAW_USERNAME_HINTS) == true ||
+                htmlInfo.isUsernameField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a username field, with the checks of
@@ -466,68 +565,96 @@ private val AssistStructure.ViewNode.hasUsernameContentDescription: Boolean
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardExpirationMonthField: Boolean
-    get() = idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS) == true ||
-        hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS) == true ||
-        htmlInfo.isCardExpirationMonthField()
+    get() = !containsIgnoredCardHintTerms() &&
+        !containsIgnoredCardExpHintTerms() &&
+        (
+            idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS) == true ||
+                hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_MONTH_HINT_PATTERNS) == true ||
+                htmlInfo.isCardExpirationMonthField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a card expiration year field.
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardExpirationYearField: Boolean
-    get() = idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS) == true ||
-        hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS) == true ||
-        htmlInfo.isCardExpirationYearField()
+    get() = !containsIgnoredCardHintTerms() &&
+        !containsIgnoredCardExpHintTerms() &&
+        (
+            idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS) == true ||
+                hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_YEAR_HINT_PATTERNS) == true ||
+                htmlInfo.isCardExpirationYearField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a card expiration date field.
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardExpirationDateField: Boolean
-    get() = idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_DATE_HINT_PATTERNS) == true ||
-        hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_DATE_HINT_PATTERNS) == true ||
-        htmlInfo.isCardExpirationDateField()
+    get() = !containsIgnoredCardHintTerms() &&
+        !containsIgnoredCardExpHintTerms() &&
+        (
+            idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_DATE_HINT_PATTERNS) == true ||
+                hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_EXP_DATE_HINT_PATTERNS) == true ||
+                htmlInfo.isCardExpirationDateField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a card number field based.
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardNumberField: Boolean
-    get() = idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_NUMBER_HINT_PATTERNS) == true ||
-        hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_NUMBER_HINT_PATTERNS) == true ||
-        htmlInfo.isCardNumberField()
+    get() = !containsIgnoredCardHintTerms() &&
+        (
+            idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_NUMBER_HINT_PATTERNS) == true ||
+                hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_NUMBER_HINT_PATTERNS) == true ||
+                htmlInfo.isCardNumberField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a card security code field based.
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardSecurityCodeField: Boolean
-    get() =
-        idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARD_SECURITY_CODE_HINT_PATTERNS) == true ||
-            hint?.matchesAnyExpressions(SUPPORTED_RAW_CARD_SECURITY_CODE_HINT_PATTERNS) == true ||
-            htmlInfo.isCardSecurityCodeField()
+    get() = !containsIgnoredCardHintTerms() &&
+        !containsOtpOr2faHintTerms() &&
+        (
+            idEntry
+                ?.matchesAnyExpressions(SUPPORTED_RAW_CARD_SECURITY_CODE_HINT_PATTERNS) == true ||
+                hint
+                    ?.matchesAnyExpressions(
+                        SUPPORTED_RAW_CARD_SECURITY_CODE_HINT_PATTERNS,
+                    ) == true ||
+                htmlInfo.isCardSecurityCodeField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a cardholder name field based.
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardholderNameField: Boolean
-    get() = idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARDHOLDER_NAME_HINT_PATTERNS) == true ||
-        hint?.matchesAnyExpressions(SUPPORTED_RAW_CARDHOLDER_NAME_HINT_PATTERNS) == true ||
-        htmlInfo.isCardholderNameField()
+    get() = !containsIgnoredCardHintTerms() &&
+        (
+            idEntry?.matchesAnyExpressions(SUPPORTED_RAW_CARDHOLDER_NAME_HINT_PATTERNS) == true ||
+                hint?.matchesAnyExpressions(SUPPORTED_RAW_CARDHOLDER_NAME_HINT_PATTERNS) == true ||
+                htmlInfo.isCardholderNameField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents a card brand field.
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isCardBrandField: Boolean
-    get() = idEntry
-        ?.toLowerCaseAndStripNonAlpha()
-        ?.containsAnyTerms(SUPPORTED_RAW_CARD_BRAND_HINTS) == true ||
-        hint
-            ?.toLowerCaseAndStripNonAlpha()
-            ?.containsAnyTerms(SUPPORTED_RAW_CARD_BRAND_HINTS) == true ||
-        htmlInfo.isCardBrandField()
+    get() = !containsIgnoredCardHintTerms() &&
+        (
+            idEntry
+                ?.toLowerCaseAndStripNonAlpha()
+                ?.containsAnyTerms(SUPPORTED_RAW_CARD_BRAND_HINTS) == true ||
+                hint
+                    ?.toLowerCaseAndStripNonAlpha()
+                    ?.containsAnyTerms(SUPPORTED_RAW_CARD_BRAND_HINTS) == true ||
+                htmlInfo.isCardBrandField()
+        )
 
 /**
  * Check whether this [AssistStructure.ViewNode] represents an email field. Kept separate from
@@ -553,9 +680,15 @@ internal val AssistStructure.ViewNode.isPersonNameFullField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_FULL_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_FULL_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_FULL_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_FULL_HINTS } == true ||
         htmlInfo.isPersonNameFullField()
 
 /**
@@ -579,9 +712,15 @@ internal val AssistStructure.ViewNode.isPersonNameGivenField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_GIVEN_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_GIVEN_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_GIVEN_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_GIVEN_HINTS } == true ||
         htmlInfo.isPersonNameGivenField()
 
 /**
@@ -592,9 +731,15 @@ internal val AssistStructure.ViewNode.isPersonNameMiddleField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_MIDDLE_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_MIDDLE_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_MIDDLE_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_MIDDLE_HINTS } == true ||
         htmlInfo.isPersonNameMiddleField()
 
 /**
@@ -605,9 +750,15 @@ internal val AssistStructure.ViewNode.isPersonNameFamilyField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_FAMILY_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_FAMILY_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_PERSON_NAME_FAMILY_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PERSON_NAME_FAMILY_HINTS } == true ||
         htmlInfo.isPersonNameFamilyField()
 
 /**
@@ -631,9 +782,21 @@ internal val AssistStructure.ViewNode.isAddressStreetField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_STREET_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_STREET_ALPHANUMERIC_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_ADDRESS_STREET_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_STREET_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_STREET_ALPHANUMERIC_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_ADDRESS_STREET_HINTS } == true ||
         htmlInfo.isAddressStreetField()
 
 /**
@@ -645,9 +808,15 @@ internal val AssistStructure.ViewNode.isAddressExtendedField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlphanumeric()
         ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_EXTENDED_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_ADDRESS_EXTENDED_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlphanumeric()
             ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_EXTENDED_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_ADDRESS_EXTENDED_HINTS } == true ||
         htmlInfo.isAddressExtendedField()
 
 /**
@@ -657,10 +826,16 @@ internal val AssistStructure.ViewNode.isAddressExtendedField: Boolean
 internal val AssistStructure.ViewNode.isAddressLocalityField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
-        ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_LOCALITY_HINTS) == true ||
+        ?.matchesSafeLocalityHint() == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_LOCALITY_ALPHANUMERIC_HINTS) == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
-            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_LOCALITY_HINTS) == true ||
+            ?.matchesSafeLocalityHint() == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_LOCALITY_ALPHANUMERIC_HINTS) == true ||
         htmlInfo.isAddressLocalityField()
 
 /**
@@ -670,10 +845,16 @@ internal val AssistStructure.ViewNode.isAddressLocalityField: Boolean
 internal val AssistStructure.ViewNode.isAddressRegionField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
-        ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_REGION_HINTS) == true ||
+        ?.matchesSafeRegionHint() == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_REGION_ALPHANUMERIC_HINTS) == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
-            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_REGION_HINTS) == true ||
+            ?.matchesSafeRegionHint() == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.containsAnyTerms(SUPPORTED_RAW_ADDRESS_REGION_ALPHANUMERIC_HINTS) == true ||
         htmlInfo.isAddressRegionField()
 
 /**
@@ -697,9 +878,15 @@ internal val AssistStructure.ViewNode.isPostalCodeField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_POSTAL_CODE_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_POSTAL_CODE_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_POSTAL_CODE_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_POSTAL_CODE_HINTS } == true ||
         htmlInfo.isPostalCodeField()
 
 /**
@@ -707,13 +894,23 @@ internal val AssistStructure.ViewNode.isPostalCodeField: Boolean
  */
 @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
 internal val AssistStructure.ViewNode.isPhoneField: Boolean
-    get() = autofillHints?.contains(View.AUTOFILL_HINT_PHONE) == true ||
+    get() = autofillHints?.any {
+        it == View.AUTOFILL_HINT_PHONE ||
+            it == AUTOFILL_HINT_TEL ||
+            it == AUTOFILL_HINT_TEL_NATIONAL
+    } == true ||
         idEntry
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_PHONE_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PHONE_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_PHONE_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_PHONE_HINTS } == true ||
         htmlInfo.isPhoneField()
 
 /**
@@ -724,9 +921,15 @@ internal val AssistStructure.ViewNode.isCompanyField: Boolean
     get() = idEntry
         ?.toLowerCaseAndStripNonAlpha()
         ?.containsAnyTerms(SUPPORTED_RAW_COMPANY_HINTS) == true ||
+        idEntry
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_COMPANY_HINTS } == true ||
         hint
             ?.toLowerCaseAndStripNonAlpha()
             ?.containsAnyTerms(SUPPORTED_RAW_COMPANY_HINTS) == true ||
+        hint
+            ?.toLowerCaseAndStripNonAlphanumeric()
+            ?.let { it in SUPPORTED_EXACT_COMPANY_HINTS } == true ||
         htmlInfo.isCompanyField()
 
 /**
@@ -772,9 +975,34 @@ internal val AssistStructure.ViewNode.isLicenseNumberField: Boolean
  * Check whether this [AssistStructure.ViewNode] contains any ignored hint terms.
  */
 private fun AssistStructure.ViewNode.containsIgnoredHintTerms(): Boolean =
-    this.idEntry?.containsAnyTerms(IGNORED_RAW_HINTS) == true ||
-        this.hint?.containsAnyTerms(IGNORED_RAW_HINTS) == true ||
-        this.htmlInfo.hints().any { it.containsAnyTerms(IGNORED_RAW_HINTS) }
+    this.idEntry?.containsIgnoredRawHints() == true ||
+        this.hint?.containsIgnoredRawHints() == true ||
+        this.htmlInfo.hints().any { it.containsIgnoredRawHints() }
+
+/**
+ * Check whether this [AssistStructure.ViewNode] describes a non-payment card (such as a gift or
+ * loyalty card) that should not be classified as a payment card field.
+ */
+private fun AssistStructure.ViewNode.containsIgnoredCardHintTerms(): Boolean =
+    this.idEntry?.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) == true ||
+        this.hint?.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) == true ||
+        this.htmlInfo.hints().any { it.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) }
+
+/**
+ * Check whether this [AssistStructure.ViewNode] describes an OTP / 2FA / MFA verification code.
+ */
+private fun AssistStructure.ViewNode.containsOtpOr2faHintTerms(): Boolean =
+    this.idEntry?.isOtpOr2faHint() == true ||
+        this.hint?.isOtpOr2faHint() == true ||
+        this.htmlInfo.hints().any { it.isOtpOr2faHint() }
+
+/**
+ * Check whether this [AssistStructure.ViewNode] describes a non-expiration date (DOB, valid-from).
+ */
+private fun AssistStructure.ViewNode.containsIgnoredCardExpHintTerms(): Boolean =
+    this.idEntry?.isIgnoredCardExpHint() == true ||
+        this.hint?.isIgnoredCardExpHint() == true ||
+        this.htmlInfo.hints().any { it.isIgnoredCardExpHint() }
 
 /**
  * The website that this [AssistStructure.ViewNode] is a part of representing.
