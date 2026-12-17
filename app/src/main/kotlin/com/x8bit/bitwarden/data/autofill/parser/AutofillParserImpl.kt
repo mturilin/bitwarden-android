@@ -23,6 +23,7 @@ import com.x8bit.bitwarden.data.autofill.util.getMaxInlineSuggestionsCount
 import com.x8bit.bitwarden.data.autofill.util.isEmailField
 import com.x8bit.bitwarden.data.autofill.util.isPhoneField
 import com.x8bit.bitwarden.data.autofill.util.toAutofillView
+import com.x8bit.bitwarden.data.autofill.util.updatePrecedingLabel
 import com.x8bit.bitwarden.data.autofill.util.website
 import com.x8bit.bitwarden.data.platform.manager.FeatureFlagManager
 import com.x8bit.bitwarden.data.platform.repository.SettingsRepository
@@ -567,13 +568,21 @@ private fun AssistStructure.ViewNode.traverse(
 
     // Try converting this `ViewNode` into an `AutofillView`. If a valid instance is returned, add
     // it to the list. Otherwise, ignore the `AutofillId` associated with this `ViewNode`.
-    this
-        .toAutofillView(
+    val autofillView = if (precedingLabel != null) {
+        this.toAutofillView(
             parentWebsite = parentWebsite,
             isIdentityAutofillEnabled = isIdentityAutofillEnabled,
             isAutofillImprovementsEnabled = isAutofillImprovementsEnabled,
             precedingLabel = precedingLabel,
         )
+    } else {
+        this.toAutofillView(
+            parentWebsite = parentWebsite,
+            isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+            isAutofillImprovementsEnabled = isAutofillImprovementsEnabled,
+        )
+    }
+    autofillView
         ?.also { view ->
             if (view !is AutofillView.Unused) {
                 claimedAutofillIds.add(view.data.autofillId)
@@ -655,13 +664,7 @@ private fun AssistStructure.ViewNode.traverse(
                 // there is somehow more than one.
                 storedUrlBarWebsites.addAll(viewNodeTraversalData.urlBarWebsites)
             }
-        val childLabelText = child.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        val isChildFormControl = child.htmlInfo?.tag in setOf("input", "select", "textarea")
-        if (childLabelText != null && !isChildFormControl) {
-            lastSiblingLabel = childLabelText
-        } else if (isChildFormControl) {
-            lastSiblingLabel = null
-        }
+        lastSiblingLabel = child.updatePrecedingLabel(lastSiblingLabel)
     }
 
     // Build a new traversal data structure with this view node's data, and that of all of its

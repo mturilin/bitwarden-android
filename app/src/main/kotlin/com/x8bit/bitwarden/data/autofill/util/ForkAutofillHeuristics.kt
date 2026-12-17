@@ -2,6 +2,7 @@
 
 package com.x8bit.bitwarden.data.autofill.util
 
+import android.app.assist.AssistStructure
 import com.x8bit.bitwarden.data.autofill.model.AutofillHint
 
 private const val MIN_EXPIRATION_YEAR: Int = 2025
@@ -37,9 +38,19 @@ internal val IGNORED_CARD_EXP_HINT_PATTERNS: List<Regex> = listOf(
 private val SAFE_CITY_REGEX: Regex = "(?i)(?<!(?:pa|ri|li|di|ni|lo))city".toRegex()
 
 /**
- * Regex matching "state" while excluding "estate" (e.g., real_estate).
+ * Regex matching "state" while excluding "realestate" (e.g., real_estate).
  */
-private val SAFE_STATE_REGEX: Regex = "(?i)(?<!e)state".toRegex()
+private val SAFE_STATE_REGEX: Regex = "(?i)(?<!reale)state".toRegex()
+
+/**
+ * Updates the tracked preceding sibling label as children are traversed.
+ */
+internal fun AssistStructure.ViewNode.updatePrecedingLabel(current: String?): String? {
+    val tag = htmlInfo?.tag
+    if (tag == "input" || tag == "select" || tag == "textarea") return null
+    val labelText = text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    return labelText ?: current
+}
 
 /**
  * Returns `true` if this string represents an OTP / 2FA / MFA / SMS / email verification code.

@@ -24,6 +24,7 @@ import com.x8bit.bitwarden.data.autofill.util.getMaxInlineSuggestionsCount
 import com.x8bit.bitwarden.data.autofill.util.matchesSelectorClause
 import com.x8bit.bitwarden.data.autofill.util.toAutofillView
 import com.x8bit.bitwarden.data.autofill.util.toAutofillViewData
+import com.x8bit.bitwarden.data.autofill.util.updatePrecedingLabel
 import com.x8bit.bitwarden.data.autofill.util.website
 import com.x8bit.bitwarden.data.platform.manager.FeatureFlagManager
 import com.x8bit.bitwarden.data.platform.repository.SettingsRepository
@@ -216,12 +217,15 @@ class AutofillParserTests {
         }
         mockkStatic(HtmlInfo::matchesSelectorClause)
         every { any<HtmlInfo>().matchesSelectorClause(any()) } returns false
+        mockkStatic(AssistStructure.ViewNode::updatePrecedingLabel)
+        every { any<AssistStructure.ViewNode>().updatePrecedingLabel(any()) } returns null
     }
 
     @AfterEach
     fun teardown() {
         unmockkObject(Timber.Forest)
         unmockkStatic(AssistStructure.ViewNode::toAutofillView)
+        unmockkStatic(AssistStructure.ViewNode::updatePrecedingLabel)
         unmockkStatic(Uri::parse)
         unmockkStatic(HtmlInfo::matchesSelectorClause)
         unmockkStatic(
