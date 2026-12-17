@@ -985,24 +985,21 @@ private fun AssistStructure.ViewNode.containsIgnoredHintTerms(): Boolean =
  */
 private fun AssistStructure.ViewNode.containsIgnoredCardHintTerms(): Boolean =
     this.idEntry?.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) == true ||
-        this.hint?.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) == true ||
-        this.htmlInfo.hints().any { it.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) }
+        this.hint?.matchesAnyExpressions(IGNORED_CARD_HINT_PATTERNS) == true
 
 /**
  * Check whether this [AssistStructure.ViewNode] describes an OTP / 2FA / MFA verification code.
  */
 private fun AssistStructure.ViewNode.containsOtpOr2faHintTerms(): Boolean =
     this.idEntry?.isOtpOr2faHint() == true ||
-        this.hint?.isOtpOr2faHint() == true ||
-        this.htmlInfo.hints().any { it.isOtpOr2faHint() }
+        this.hint?.isOtpOr2faHint() == true
 
 /**
  * Check whether this [AssistStructure.ViewNode] describes a non-expiration date (DOB, valid-from).
  */
 private fun AssistStructure.ViewNode.containsIgnoredCardExpHintTerms(): Boolean =
     this.idEntry?.isIgnoredCardExpHint() == true ||
-        this.hint?.isIgnoredCardExpHint() == true ||
-        this.htmlInfo.hints().any { it.isIgnoredCardExpHint() }
+        this.hint?.isIgnoredCardExpHint() == true
 
 /**
  * The website that this [AssistStructure.ViewNode] is a part of representing.
