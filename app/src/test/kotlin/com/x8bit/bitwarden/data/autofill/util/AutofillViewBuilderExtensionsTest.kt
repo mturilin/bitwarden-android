@@ -48,6 +48,7 @@ class AutofillViewBuilderExtensionsTest {
         val data = autofillViewData()
         val expectedByHint = mapOf(
             AutofillHint.Login.PASSWORD to AutofillView.Login.Password(data = data),
+            AutofillHint.Login.TOTP to AutofillView.Login.Totp(data = data),
             AutofillHint.Login.USERNAME to AutofillView.Login.Username(data = data),
         )
 
