@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - "v*"
+  pull_request:
+    types: [closed]
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       variant:
@@ -32,14 +36,80 @@ permissions:
 
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
+  check-release:
+    name: Check if release build is needed
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+      create_release: ${{ steps.decide.outputs.create_release }}
+      version_name: ${{ steps.decide.outputs.version_name }}
+      checkout_ref: ${{ steps.decide.outputs.checkout_ref }}
+    steps:
+      - name: Decide whether to build and release
+        id: decide
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "create_release=${{ inputs.create-release }}" >> "$GITHUB_OUTPUT"
+            echo "version_name=${{ inputs.version-name }}" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "create_release=true" >> "$GITHUB_OUTPUT"
+            echo "version_name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # pull_request closed: only auto-release if merged AND upstream has a new v*-bwpm release
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.merged }}" = "true" ]; then
+            UPSTREAM_TAG=$(gh api "repos/bitwarden/android/releases?per_page=30" \
+              --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-bwpm$")))] | .[0].tag_name // empty')
+            if [ -z "$UPSTREAM_TAG" ]; then
+              echo "No matching upstream v*-bwpm release found; skipping."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            UPSTREAM_VER="${UPSTREAM_TAG#v}"
+            UPSTREAM_VER="${UPSTREAM_VER%-bwpm}"
+            EXISTING=$(gh api "repos/${{ github.repository }}/releases?per_page=50" \
+              --jq --arg prefix "v${UPSTREAM_VER}-fork." '[.[] | select(.tag_name | startswith($prefix))] | length')
+
+            if [ "$EXISTING" -gt 0 ]; then
+              echo "Fork already has a release for upstream $UPSTREAM_VER ($EXISTING found); skipping."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "New upstream release detected ($UPSTREAM_TAG) with no fork release yet -> will publish v${UPSTREAM_VER}-fork.1"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "create_release=true" >> "$GITHUB_OUTPUT"
+            echo "version_name=${UPSTREAM_VER}-fork.1" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=main" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "should_run=false" >> "$GITHUB_OUTPUT"
+
   build-and-release:
     name: Build Signed F-Droid APK
+    needs: check-release
+    if: ${{ needs.check-release.outputs.should_run == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check-release.outputs.checkout_ref }}
 
       - name: Configure JDK 21
         uses: actions/setup-java@v4
@@ -61,7 +131,7 @@ jobs:
       - name: Configure version code and name
         id: version
         env:
-          INPUT_VERSION_NAME: ${{ inputs.version-name }}
+          INPUT_VERSION_NAME: ${{ needs.check-release.outputs.version_name }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
@@ -171,13 +241,13 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.create-release == true }}
+        if: ${{ needs.check-release.outputs.create_release == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.version_name) }}"
+          TAG="v${VERSION_NAME#v}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-artifacts/* --clobber
           else
