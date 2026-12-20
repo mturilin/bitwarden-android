@@ -11,6 +11,7 @@ permissions:
   pull-requests: write
   issues: write
   packages: read
+  actions: write
 
 env:
   UPSTREAM_REPO: https://github.com/bitwarden/android.git
@@ -68,6 +69,18 @@ jobs:
           if git merge upstream/main --no-edit -m "Merge bitwarden/android main (${{ steps.check.outputs.upstream_sha }})"; then
             echo "merge_clean=true" >> "$GITHUB_OUTPUT"
             echo "Clean merge succeeded."
+
+            # Check if upstream touched any fork-modified/protected files
+            TOUCHED=$(git diff --name-only origin/main..HEAD | grep -E '^(core/src/main/kotlin/com/bitwarden/core/data/manager/model/FlagKey\.kt|app/build\.gradle\.kts|app/src/main/kotlin/com/x8bit/bitwarden/data/autofill/|\.github/workflows/(fork-release|upstream-sync)\.yml)' || true)
+            if [ -n "$TOUCHED" ]; then
+              echo "touched_fork_files=true" >> "$GITHUB_OUTPUT"
+              {
+                echo "### Fork-protected files touched (manual review required)"
+                echo "$TOUCHED" | sed 's/^/- `/' | sed 's/$/`/'
+              } > "${{ runner.temp }}/touched_fork_files.md"
+            else
+              echo "touched_fork_files=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "merge_clean=false" >> "$GITHUB_OUTPUT"
             CONFLICTS=$(git diff --name-only --diff-filter=U)
@@ -107,17 +120,25 @@ jobs:
           set -euo pipefail
           git push origin "$SYNC_BRANCH" --force-with-lease
 
+          TOUCHED_SECTION=""
+          if [ "${{ steps.merge.outputs.touched_fork_files }}" = "true" ] && [ -f "${{ runner.temp }}/touched_fork_files.md" ]; then
+            TOUCHED_SECTION="$(cat "${{ runner.temp }}/touched_fork_files.md")"
+          else
+            TOUCHED_SECTION="### Fork-protected files
+- None touched — eligible for automatic merge."
+          fi
+
           PR_BODY=$(cat <<EOF
           Automated upstream sync with \`bitwarden/android@main\` (\`${{ steps.check.outputs.upstream_sha }}\`).
 
           $(cat "${{ runner.temp }}/commit_summary.md")
 
+          ${TOUCHED_SECTION}
+
           ### Verification
           - \`./gradlew detekt\` — passed
           - \`FlagKeyTest\` — passed
           - \`:app:testFdroidDebugUnitTest --tests "com.x8bit.bitwarden.data.autofill.*"\` — passed
-
-          Merge this PR when ready, then trigger \`fork-release.yml\` (or push a \`v*\` tag) to publish a signed APK.
           EOF
           )
 
@@ -138,9 +159,30 @@ jobs:
             echo "Created PR #$PR_NUM ($PR_URL)"
           fi
 
-          # Request GitHub Copilot Code Review automatically (best-effort)
-          gh api -X POST "repos/${{ github.repository }}/pulls/${PR_NUM}/requested_reviewers" \
-            -f "reviewers[]=copilot-pull-request-reviewer[bot]" 2>/dev/null || true
+          if [ "${{ steps.merge.outputs.touched_fork_files }}" = "false" ]; then
+            echo "No fork-protected files touched and all checks passed -> auto-merging PR #$PR_NUM..."
+            gh pr merge "$PR_NUM" --merge --delete-branch
+            echo "Auto-merged PR #$PR_NUM into main." >> "$GITHUB_STEP_SUMMARY"
+
+            # Trigger fork-release.yml if upstream has a new v*-bwpm release not yet published on this fork
+            UPSTREAM_TAG=$(gh api "repos/bitwarden/android/releases?per_page=30" \
+              --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-bwpm$")))] | .[0].tag_name // empty')
+            if [ -n "$UPSTREAM_TAG" ]; then
+              UPSTREAM_VER="${UPSTREAM_TAG#v}"
+              UPSTREAM_VER="${UPSTREAM_VER%-bwpm}"
+              EXISTING_REL=$(gh api "repos/${{ github.repository }}/releases?per_page=50" \
+                | jq --arg prefix "v${UPSTREAM_VER}-fork." '[.[] | select(.tag_name | startswith($prefix))] | length')
+              if [ "$EXISTING_REL" -eq 0 ]; then
+                echo "New upstream release ($UPSTREAM_TAG) detected -> dispatching fork-release.yml for ${UPSTREAM_VER}-fork.1"
+                gh workflow run fork-release.yml \
+                  -f variant=release \
+                  -f version-name="${UPSTREAM_VER}-fork.1" \
+                  -f create-release=true
+              fi
+            fi
+          else
+            echo "PR #$PR_NUM left open for manual review because fork-protected files were touched." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Open conflict/failure issue and assign @copilot
         if: ${{ steps.check.outputs.ahead_count != '0' && (steps.merge.outputs.merge_clean == 'false' || steps.verify.outcome == 'failure') }}

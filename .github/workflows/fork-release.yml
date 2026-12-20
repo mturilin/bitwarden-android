@@ -82,7 +82,7 @@ jobs:
             UPSTREAM_VER="${UPSTREAM_TAG#v}"
             UPSTREAM_VER="${UPSTREAM_VER%-bwpm}"
             EXISTING=$(gh api "repos/${{ github.repository }}/releases?per_page=50" \
-              --jq --arg prefix "v${UPSTREAM_VER}-fork." '[.[] | select(.tag_name | startswith($prefix))] | length')
+              | jq --arg prefix "v${UPSTREAM_VER}-fork." '[.[] | select(.tag_name | startswith($prefix))] | length')
 
             if [ "$EXISTING" -gt 0 ]; then
               echo "Fork already has a release for upstream $UPSTREAM_VER ($EXISTING found); skipping."
